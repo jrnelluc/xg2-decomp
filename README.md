@@ -1,6 +1,6 @@
 # Extreme-G 2: decompilation and PC port
 
-![functions decompiled: 89.7%](https://img.shields.io/badge/functions_decompiled-89.7%25-97ca00) ![code decompiled: 67.6%](https://img.shields.io/badge/code_decompiled-67.6%25-dfb317) ![PC port: 0.1.0-beta](https://img.shields.io/badge/PC_port-0.1.0--beta-orange) ![platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+![functions decompiled: 89.7%](docs/badges/functions.svg) ![code decompiled: 67.6%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
 
 **Extreme-G 2 runs natively on PC.** Not an emulator: the 1998 Nintendo 64 racer, rebuilt from its own code.
 
