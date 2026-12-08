@@ -47,7 +47,11 @@ fixed: fog, transparency, effects and text look the way they did on a TV in 1998
 
 ## Getting started
 
-1. Download the release zip from the Releases page and unzip it anywhere.
+**You need:** Windows 10 or 11 and a graphics card with DirectX 11 or OpenGL 3.0 (almost any from 2010 on),
+plus your own copy of the game (below).
+
+1. Download the release zip from the [Releases page](https://github.com/jrnelluc/xg2-decomp/releases) and
+   unzip it anywhere.
 2. Run `xg2.exe`. The first time, it asks for your ROM: it lists the ones it finds on your PC (pick one with
    the mouse or a controller) and keeps a copy, so you only do this once.
 
@@ -122,10 +126,41 @@ exactly the original bytes with the game's own compiler. The PC port builds that
 [libultraship](https://github.com/Kenix3/libultraship) (graphics, sound, input and the options menu). Game data
 never enters the build: at start-up the port reads it from your ROM.
 
-## Reporting bugs
+## How it's tested
 
-Open an issue with what happened, the track and mode, and the log file from the `logs` folder. A screenshot or
-short clip helps a lot; a comparison with the original cartridge on real hardware is the best reference of all.
+The aim is a port that plays exactly like the cartridge, so every build is checked against the original game
+rather than by eye alone:
+
+- **Matched code is proven, not guessed.** A function only counts as matched when it compiles to the
+  cartridge's exact bytes, and the whole rebuilt ROM is checked to be identical to the original after every
+  change.
+- **Unmatched code is compared instruction by instruction.** Each working C draft the port runs is checked
+  against the original machine code by a comparison tool; any difference has to be explained and reviewed
+  before it goes in.
+- **Replay tests.** Recorded races, attract-mode demos and menu runs are played back on every build, and the
+  game's full internal state (positions, timers, AI, everything in memory) is compared with the reference
+  run. If a single value drifts, the test fails and the cause is tracked down before a release.
+- **Nightly check before every release.** A full rebuild, the identical-ROM check, a long unattended play
+  session that loads track after track, and every replay test. Both renderers (DirectX 11 and OpenGL) give
+  the same game state.
+- **Real hardware is the reference.** Visuals and feel are judged against the original cartridge on a real
+  N64, not against emulators.
+- **No game data ships.** Every release is scanned against the ROM to make sure none of it ends up in the
+  download.
+
+None of this means there are no bugs left: that's what the beta is for. It does mean that when the port and the
+cartridge disagree, we treat it as a bug in the port.
+
+## Reporting bugs and feedback
+
+- **Bugs:** [open a bug report](https://github.com/jrnelluc/xg2-decomp/issues/new/choose). The form asks for
+  what happened, where, and the log file from the `logs` folder. A screenshot or short clip helps a lot; a
+  comparison with the original cartridge on real hardware is the best reference of all.
+- **Questions, ideas and feedback:** [Discussions](https://github.com/jrnelluc/xg2-decomp/discussions).
+- **Helping with the decompilation:** a contributor guide is coming after the beta. Until then, say hello in
+  Discussions.
+
+Please don't post, link or ask for ROMs or other game files anywhere in this repository.
 
 ## Legal
 
