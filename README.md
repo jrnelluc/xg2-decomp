@@ -1,0 +1,135 @@
+# Extreme-G 2: decompilation and PC port
+
+![functions decompiled: 89.7%](https://img.shields.io/badge/functions_decompiled-89.7%25-97ca00) ![code decompiled: 67.6%](https://img.shields.io/badge/code_decompiled-67.6%25-dfb317) ![PC port: 0.1.0-beta](https://img.shields.io/badge/PC_port-0.1.0--beta-orange) ![platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)
+
+**Extreme-G 2 runs natively on PC.** Not an emulator: the 1998 Nintendo 64 racer, rebuilt from its own code.
+
+Function by function, the game's machine code has been turned back into C that compiles to the **exact
+original bytes**, nearly 1,000 functions so far. That code now runs as a real PC program, and it plays just like
+the cartridge: same physics, same AI, same speed. On top of that come 4K, widescreen, uncapped
+frame rates and any controller you own. Every original setting stays one click away, so the 1998 game is always
+there too.
+
+> [!IMPORTANT]
+> **Bring your own ROM.** This repository and its releases contain no game data: no ROM, graphics, sound or
+> music, and no Nintendo SDK files. The port reads everything from your own copy of the game when it starts.
+
+> [!WARNING]
+> **This is a public beta (0.1.0, Windows).** The whole game is playable, but expect bugs. Please
+> [report anything you run into](#reporting-bugs): that is what the beta is for.
+
+## Features
+
+The whole game, from boot to the results screen: single races, practice, the championship and split-screen
+multiplayer, with music, sound and saves. Every option shows its N64 setting marked **(original)**: leave them
+all there and you are playing the game as it was.
+
+| | Original (N64) | PC port |
+| --- | --- | --- |
+| **Resolution** | 240p | Up to 4K, or your window size |
+| **Widescreen** | 4:3 | 16:9, 21:9, any window shape: a wider view, never stretched, with the HUD at the screen edges, split screen included |
+| **Frame rate** | 30 fps | Uncapped (up to 1,000 fps): bikes, camera, reflections and light trails all move smoothly in between, while the race itself keeps the N64's pace, so it plays the same |
+| **Draw distance** | Fixed | Up to 5x, or no pop-in at all |
+| **Graphics options** | None | Anti-aliasing, texture filtering, VSync, fullscreen, DirectX 11 or OpenGL |
+| **Shader caching** | Not needed (fixed hardware) | Zero shader stutter: every shader the game uses ships in a list and is built once at first start (a second or two, with a progress bar), then kept on disk. Nothing compiles mid-race, and after an update only the changed ones are rebuilt |
+| **Controls** | N64 controller | Any gamepad (Xbox, PlayStation, Switch and more) or keyboard, fully remappable, any device as any player |
+| **Rumble** | Rumble Pak, swapped with your saves | Rumble and saves at the same time, adjustable strength |
+| **Saves** | Controller Pak | Emulated Controller Pak (`.mpk`, as emulators use): import and export, DexDrive files too, automatic backups |
+| **Setup** | Plug in the cartridge | Looks for your ROM and lists what it finds, so you just pick it: any dump format, even inside a `.zip` |
+
+**True to the cartridge.** The picture is checked against the real console, not emulators, and what differs gets
+fixed: fog, transparency, effects and text look the way they did on a TV in 1998, only sharper.
+
+> [!TIP]
+> **Options menu: Esc or F1 on the keyboard, or the View (Back) button on a gamepad.**
+> Every setting above is in there, and it opens at any time, in the menus or mid-race. It works fully with a
+> controller.
+
+## Getting started
+
+1. Download the release zip from the Releases page and unzip it anywhere.
+2. Run `xg2.exe`. The first time, it asks for your ROM: it lists the ones it finds on your PC (pick one with
+   the mouse or a controller) and keeps a copy, so you only do this once.
+
+Windows may warn about an unrecognised app, because the build isn't signed: choose "More info", then
+"Run anyway".
+
+**Supported ROM:** Extreme-G 2 (USA), game code `NG2E`, in any of the three common formats, loose or in a
+`.zip`. Other versions (PAL, Japan) are not supported yet.
+
+<details>
+<summary>ROM checksums</summary>
+
+| Format | SHA-256 | MD5 |
+| --- | --- | --- |
+| Big-endian (`.z64`) | `0B5D9904CF45A92396396308506DA0AE258AFE44A902C96E50D0FF4969C67500` | `44FE06BA3686C02A7988F27600A533DA` |
+| Byte-swapped (`.v64`, sometimes named `.n64`) | `7076BCD14BF4278DE8CEBE836C37AB48A3B74B21EC03AF32D54BC55BA9900D53` | `335CE3973AE33C062C92825D8DF083D7` |
+| Little-endian (`.n64`) | `38AF0A76628D604B55BE6F017E1622835AF8D62BA8E9F8728ED1D07D1F57FEEC` | `C12BFA0BB0D964F2FAD5119910EC1754` |
+
+</details>
+
+## Platforms
+
+| Platform | Status |
+| --- | --- |
+| Windows 10 / 11 | The first beta (a 32-bit build; runs on any 64-bit Windows) |
+| Linux, Steam Deck | Native release next. Until then the Windows build may run under Proton or Wine (not tested yet). |
+| macOS | Planned later |
+
+**Why Windows first?** The N64 uses 4-byte pointers, and so does a 32-bit build, so the game's own code could
+run largely unchanged: that got the whole game playable much sooner. A native Linux build needs that groundwork
+redone (a 64-bit build, a different compiler, Linux versions of the few Windows-only parts). That is a project
+of its own, so the Windows beta ships first instead of waiting for it.
+
+## Known issues
+
+- **High frame rates:** the race HUD still moves at the original 30 fps. In 4-player split screen, very high
+  refresh rates (240 Hz) are not always reached around the race start. With two monitors at different refresh
+  rates, a window on the faster one can be held to the main monitor's rate; fullscreen gets the full rate.
+- **Split screen in widescreen:** when a player is hit, the flash covers only the 4:3 middle of their view.
+- **Steam Controller:** with Steam running it appears as a standard gamepad; set up the extra buttons in
+  Steam's controller layout for `xg2.exe`.
+
+## Roadmap
+
+- **Next (confirmed): 64-bit Windows and native Linux**, Steam Deck included
+- **Launcher support:** RecompLauncher, Quiver and others, aimed at the release with 64-bit and Linux
+- **Online multiplayer:** up to 4 players, each on their own PC, joining by room code
+- **Replays:** record a race and watch all of it back, AI included
+- **Mod support** and **texture packs**
+- **Custom maps:** new tracks and arenas that load into the game beside the originals
+- **Level editor:** a separate Windows program to build your own maps and edit the originals
+- **Smarter AI:** an optional, tougher opponent beside the original
+- **Ghost sharing** and **online leaderboards** for time trials
+- **macOS** and other ROM versions (PAL, Japan)
+
+## Decompilation progress
+
+| | Functions matched | Code matched (by size) |
+| --- | --- | --- |
+| **Whole game** | ![89.7%: 942 / 1,050](docs/progress/game_functions.svg) | ![67.6%: 560 / 829 KB](docs/progress/game_code.svg) |
+| Main code | ![90.6%: 298 / 329](docs/progress/code_main_functions.svg) | ![73.1%: 116 / 159 KB](docs/progress/code_main_code.svg) |
+| Overlay 0 | ![91.9%: 147 / 160](docs/progress/overlay_0_functions.svg) | ![67.9%: 74 / 110 KB](docs/progress/overlay_0_code.svg) |
+| Overlay 1 (front end) | ![92.8%: 192 / 207](docs/progress/overlay_1_functions.svg) | ![64.8%: 105 / 163 KB](docs/progress/overlay_1_code.svg) |
+| Overlay 2 (races) | ![86.2%: 305 / 354](docs/progress/overlay_2_functions.svg) | ![66.6%: 264 / 396 KB](docs/progress/overlay_2_code.svg) |
+
+*Matched* means the C compiles, with the game's original compiler, to exactly the bytes in the cartridge. The functions still to match are mostly the largest ones, so the code-size figure trails the function count. Until a function is matched, the PC port runs a working C draft of it. Libraries (the N64 SDK) are not counted. *Updated 7 December 2026.*
+
+## How it works
+
+The decompilation turns the game's machine code back into C, function by function, until the C compiles to
+exactly the original bytes with the game's own compiler. The PC port builds that same C for Windows on
+[libultraship](https://github.com/Kenix3/libultraship) (graphics, sound, input and the options menu). Game data
+never enters the build: at start-up the port reads it from your ROM.
+
+## Reporting bugs
+
+Open an issue with what happened, the track and mode, and the log file from the `logs` folder. A screenshot or
+short clip helps a lot; a comparison with the original cartridge on real hardware is the best reference of all.
+
+## Legal
+
+A fan project, not affiliated with or endorsed by the owners of Extreme-G 2 or by Nintendo. You need your own
+legally obtained copy of the game. This repository contains only original code and documentation: no
+copyrighted game data or Nintendo SDK files. Our code is released under the MIT licence (`LICENSE`); the
+libraries the port is built with are listed with their licences in `THIRD_PARTY.txt` in each release.
