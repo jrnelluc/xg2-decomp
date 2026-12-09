@@ -1,6 +1,6 @@
 # Extreme-G 2: decompilation and PC port
 
-![functions decompiled: 89.7%](docs/badges/functions.svg) ![code decompiled: 67.6%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
+![functions decompiled: 90.3%](docs/badges/functions.svg) ![code decompiled: 68.7%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
 
 **Extreme-G 2 runs natively on PC.** Not an emulator: the 1998 Nintendo 64 racer, rebuilt from its own code.
 
@@ -16,7 +16,7 @@ there too.
 
 > [!WARNING]
 > **This is a public beta (0.1.0, Windows).** The whole game is playable, but expect bugs. Please
-> [report anything you run into](#reporting-bugs): that is what the beta is for.
+> [report anything you run into](#reporting-bugs-and-feedback): that is what the beta is for.
 
 ## Features
 
@@ -27,7 +27,7 @@ all there and you are playing the game as it was.
 | | Original (N64) | PC port |
 | --- | --- | --- |
 | **Resolution** | 240p | Up to 4K, or your window size |
-| **Widescreen** | 4:3 | 16:9, 21:9, any window shape: a wider view, never stretched, with the HUD at the screen edges, split screen included |
+| **Widescreen** | 4:3 | 16:9, 21:9, any window shape: a wider view, never stretched, split screen included, with a "Fit HUD to screen" option (or keep it in the 4:3 middle, as on the N64) |
 | **Frame rate** | 30 fps | Uncapped (up to 1,000 fps): bikes, camera, reflections and light trails all move smoothly in between, while the race itself keeps the N64's pace, so it plays the same |
 | **Draw distance** | Fixed | Up to 5x, or no pop-in at all |
 | **Graphics options** | None | Anti-aliasing, texture filtering, VSync, fullscreen, DirectX 11 or OpenGL |
@@ -85,12 +85,35 @@ run largely unchanged: that got the whole game playable much sooner. A native Li
 redone (a 64-bit build, a different compiler, Linux versions of the few Windows-only parts). That is a project
 of its own, so the Windows beta ships first instead of waiting for it.
 
+## Playing at the N64's pace
+
+Extreme-G 2 is known for its frame rate on the N64. The game was built for 30 fps, but the console rarely
+holds it: races run at roughly 10 to 30 fps, often well below 20, and lower still in busy races and split
+screen. The PC holds the full 30 all the time (and draws smoothly far above it).
+
+Most of the game is written to keep the same speed however fast it runs, so a race plays out the same either
+way. A few rules aren't: they move a fixed step each time the game updates the picture, so on the N64 they ran
+slower than the designers' 30 fps target, and that slower pace is the game everyone knows. Where the difference
+changes how a race plays, the port keeps the N64's pace:
+
+- **Energy pools** (the shield and weapon-energy pools you drive through) refill a fixed amount per update. At
+  a steady 30 they filled twice as fast as on a real N64, which made it far easier to recover mid-race. The
+  port refills them at the N64's race pace instead: an empty bar takes about 4 seconds, as timed on original
+  hardware.
+
+If anything else feels faster or slower than on your N64, please
+[say so in Discussions](https://github.com/jrnelluc/xg2-decomp/discussions).
+
 ## Known issues
 
 - **High frame rates:** the race HUD still moves at the original 30 fps. In 4-player split screen, very high
   refresh rates (240 Hz) are not always reached around the race start. With two monitors at different refresh
   rates, a window on the faster one can be held to the main monitor's rate; fullscreen gets the full rate.
 - **Split screen in widescreen:** when a player is hit, the flash covers only the 4:3 middle of their view.
+- **OpenGL fullscreen:** on some graphics drivers (NVIDIA included), the screens flicker for a moment when the
+  game goes fullscreen with the OpenGL renderer, because the driver takes over the display. DirectX 11 (the
+  default) doesn't do this. On NVIDIA, setting "Vulkan/OpenGL present method" to "Prefer layered on DXGI
+  Swapchain" in the NVIDIA Control Panel also avoids it.
 - **Steam Controller:** with Steam running it appears as a standard gamepad; set up the extra buttons in
   Steam's controller layout for `xg2.exe`.
 
@@ -111,13 +134,13 @@ of its own, so the Windows beta ships first instead of waiting for it.
 
 | | Functions matched | Code matched (by size) |
 | --- | --- | --- |
-| **Whole game** | ![89.7%: 942 / 1,050](docs/progress/game_functions.svg) | ![67.6%: 560 / 829 KB](docs/progress/game_code.svg) |
-| Main code | ![90.6%: 298 / 329](docs/progress/code_main_functions.svg) | ![73.1%: 116 / 159 KB](docs/progress/code_main_code.svg) |
+| **Whole game** | ![90.3%: 948 / 1,050](docs/progress/game_functions.svg) | ![68.7%: 569 / 829 KB](docs/progress/game_code.svg) |
+| Main code | ![91.2%: 300 / 329](docs/progress/code_main_functions.svg) | ![74.1%: 117 / 159 KB](docs/progress/code_main_code.svg) |
 | Overlay 0 | ![91.9%: 147 / 160](docs/progress/overlay_0_functions.svg) | ![67.9%: 74 / 110 KB](docs/progress/overlay_0_code.svg) |
-| Overlay 1 (front end) | ![92.8%: 192 / 207](docs/progress/overlay_1_functions.svg) | ![64.8%: 105 / 163 KB](docs/progress/overlay_1_code.svg) |
-| Overlay 2 (races) | ![86.2%: 305 / 354](docs/progress/overlay_2_functions.svg) | ![66.6%: 264 / 396 KB](docs/progress/overlay_2_code.svg) |
+| Overlay 1 (front end) | ![93.2%: 193 / 207](docs/progress/overlay_1_functions.svg) | ![65.9%: 107 / 163 KB](docs/progress/overlay_1_code.svg) |
+| Overlay 2 (races) | ![87.0%: 308 / 354](docs/progress/overlay_2_functions.svg) | ![67.8%: 268 / 396 KB](docs/progress/overlay_2_code.svg) |
 
-*Matched* means the C compiles, with the game's original compiler, to exactly the bytes in the cartridge. The functions still to match are mostly the largest ones, so the code-size figure trails the function count. Until a function is matched, the PC port runs a working C draft of it. Libraries (the N64 SDK) are not counted. *Updated 7 December 2026.*
+*Matched* means the C compiles, with the game's original compiler, to exactly the bytes in the cartridge. The functions still to match are mostly the largest ones, so the code-size figure trails the function count. Until a function is matched, the PC port runs a working C draft of it. Libraries (the N64 SDK) are not counted. *Updated 8 December 2026.*
 
 ## How it works
 
@@ -150,6 +173,12 @@ rather than by eye alone:
 
 None of this means there are no bugs left: that's what the beta is for. It does mean that when the port and the
 cartridge disagree, we treat it as a bug in the port.
+
+## Building from source
+
+Not yet supported for everyone: the build still needs files that are generated from the ROM on our side and
+are never published (the disassembly of the code not matched yet). A setup step that makes them from your own
+ROM, and a step-by-step guide, come after the beta. To play, use the release download.
 
 ## Reporting bugs and feedback
 
