@@ -1,4 +1,4 @@
-# Extreme-G 2: decompilation and PC port
+# Extreme-G 2: decompilation and PC port (beta)
 
 ![functions decompiled: 90.3%](docs/badges/functions.svg) ![code decompiled: 68.7%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
 
