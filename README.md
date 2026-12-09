@@ -2,6 +2,8 @@
 
 ![functions decompiled: 90.3%](docs/badges/functions.svg) ![code decompiled: 68.7%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 **Extreme-G 2 runs natively on PC.** Not an emulator: the 1998 Nintendo 64 racer, rebuilt from its own code.
 
 Function by function, the game's machine code has been turned back into C that compiles to the **exact
@@ -54,6 +56,9 @@ plus your own copy of the game (below).
    unzip it anywhere.
 2. Run `xg2.exe`. The first time, it asks for your ROM: it lists the ones it finds on your PC (pick one with
    the mouse or a controller) and keeps a copy, so you only do this once.
+
+**Or use [RecompLauncher](https://recomplauncher.com):** it installs and updates the game for you, checks
+your ROM when you add it, and backs up your saves.
 
 Windows may warn about an unrecognised app, because the build isn't signed: choose "More info", then
 "Run anyway".
@@ -120,7 +125,7 @@ If anything else feels faster or slower than on your N64, please
 ## Roadmap
 
 - **Next (confirmed): 64-bit Windows and native Linux**, Steam Deck included
-- **Launcher support:** RecompLauncher, Quiver and others, aimed at the release with 64-bit and Linux
+- **More launchers:** RecompLauncher works from the beta; Quiver and others to follow
 - **Online multiplayer:** up to 4 players, each on their own PC, joining by room code
 - **Replays:** record a race and watch all of it back, AI included
 - **Mod support** and **texture packs**
