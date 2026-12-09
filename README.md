@@ -1,8 +1,6 @@
-# Extreme-G 2: decompilation and PC port (beta)
+# Extreme-G 2: decompilation and PC port
 
-![functions decompiled: 90.3%](docs/badges/functions.svg) ![code decompiled: 68.7%](docs/badges/code.svg) ![PC port: 0.1.0-beta](docs/badges/port.svg) ![platform: Windows](docs/badges/platform.svg)
-
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+![functions decompiled: 90.3%](docs/badges/functions.svg) ![code decompiled: 68.7%](docs/badges/code.svg) ![PC port: in development](docs/badges/port.svg) ![first release: Windows + Linux](docs/badges/platform.svg)
 
 **Extreme-G 2 runs natively on PC.** Not an emulator: the 1998 Nintendo 64 racer, rebuilt from its own code.
 
@@ -16,9 +14,9 @@ there too.
 > **Bring your own ROM.** This repository and its releases contain no game data: no ROM, graphics, sound or
 > music, and no Nintendo SDK files. The port reads everything from your own copy of the game when it starts.
 
-> [!WARNING]
-> **This is a public beta (0.1.0, Windows).** The whole game is playable, but expect bugs. Please
-> [report anything you run into](#reporting-bugs-and-feedback): that is what the beta is for.
+> [!NOTE]
+> **No release yet.** The whole game is already playable and in testing. The first release comes with
+> **64-bit Windows and native Linux**, Steam Deck included. See [Platforms](#platforms).
 
 ## Features
 
@@ -49,19 +47,14 @@ fixed: fog, transparency, effects and text look the way they did on a TV in 1998
 
 ## Getting started
 
-**You need:** Windows 10 or 11 and a graphics card with DirectX 11 or OpenGL 3.0 (almost any from 2010 on),
-plus your own copy of the game (below).
+There is no download yet: the first release is coming (see [Platforms](#platforms)). When it's out, you
+download it from the [Releases page](https://github.com/jrnelluc/xg2-decomp/releases), unzip it anywhere and
+start the game. The first time, it asks for your ROM: it lists the ones it finds on your computer (pick one
+with the mouse or a controller) and keeps a copy, so you only do this once.
+[RecompLauncher](https://recomplauncher.com) support is ready too, to install and update the game for you.
 
-1. Download the release zip from the [Releases page](https://github.com/jrnelluc/xg2-decomp/releases) and
-   unzip it anywhere.
-2. Run `xg2.exe`. The first time, it asks for your ROM: it lists the ones it finds on your PC (pick one with
-   the mouse or a controller) and keeps a copy, so you only do this once.
-
-**Or use [RecompLauncher](https://recomplauncher.com):** it installs and updates the game for you, checks
-your ROM when you add it, and backs up your saves.
-
-Windows may warn about an unrecognised app, because the build isn't signed: choose "More info", then
-"Run anyway".
+**You'll need:** a graphics card with DirectX 11 or OpenGL 3.0 (almost any from 2010 on) and your own copy of
+the game.
 
 **Supported ROM:** Extreme-G 2 (USA), game code `NG2E`, in any of the three common formats, loose or in a
 `.zip`. Other versions (PAL, Japan) are not supported yet.
@@ -81,14 +74,16 @@ Windows may warn about an unrecognised app, because the build isn't signed: choo
 
 | Platform | Status |
 | --- | --- |
-| Windows 10 / 11 | The first beta (a 32-bit build; runs on any 64-bit Windows) |
-| Linux, Steam Deck | Native release next. Until then the Windows build may run under Proton or Wine (not tested yet). |
+| Windows 10 / 11 (64-bit) | First release |
+| Linux, native | First release |
+| Steam Deck | First release: the native Linux build, or the Windows build through Proton |
 | macOS | Planned later |
 
-**Why Windows first?** The N64 uses 4-byte pointers, and so does a 32-bit build, so the game's own code could
-run largely unchanged: that got the whole game playable much sooner. A native Linux build needs that groundwork
-redone (a 64-bit build, a different compiler, Linux versions of the few Windows-only parts). That is a project
-of its own, so the Windows beta ships first instead of waiting for it.
+**Where it stands:** the whole game plays today as a 32-bit Windows build, in testing now. The N64 uses
+4-byte pointers, and so does a 32-bit build, so the game's own code could run largely unchanged: that got the
+whole game playable much sooner. The first release waits for the 64-bit build, which is also the groundwork for
+Linux (a different compiler and Linux versions of the few Windows-only parts), so that Windows, Linux and Steam
+Deck players all get it on the same day.
 
 ## Playing at the N64's pace
 
@@ -124,8 +119,8 @@ If anything else feels faster or slower than on your N64, please
 
 ## Roadmap
 
-- **Next (confirmed): 64-bit Windows and native Linux**, Steam Deck included
-- **More launchers:** RecompLauncher works from the beta; Quiver and others to follow
+- **First release: 64-bit Windows and native Linux**, Steam Deck included
+- **Launchers:** RecompLauncher from the first release; Quiver and others to follow
 - **Online multiplayer:** up to 4 players, each on their own PC, joining by room code
 - **Replays:** record a race and watch all of it back, AI included
 - **Mod support** and **texture packs**
@@ -176,14 +171,14 @@ rather than by eye alone:
 - **No game data ships.** Every release is scanned against the ROM to make sure none of it ends up in the
   download.
 
-None of this means there are no bugs left: that's what the beta is for. It does mean that when the port and the
+None of this means there are no bugs left. It does mean that when the port and the
 cartridge disagree, we treat it as a bug in the port.
 
 ## Building from source
 
 Not yet supported for everyone: the build still needs files that are generated from the ROM on our side and
 are never published (the disassembly of the code not matched yet). A setup step that makes them from your own
-ROM, and a step-by-step guide, come after the beta. To play, use the release download.
+ROM, and a step-by-step guide, are planned after the first release.
 
 ## Reporting bugs and feedback
 
@@ -191,8 +186,7 @@ ROM, and a step-by-step guide, come after the beta. To play, use the release dow
   what happened, where, and the log file from the `logs` folder. A screenshot or short clip helps a lot; a
   comparison with the original cartridge on real hardware is the best reference of all.
 - **Questions, ideas and feedback:** [Discussions](https://github.com/jrnelluc/xg2-decomp/discussions).
-- **Helping with the decompilation:** a contributor guide is coming after the beta. Until then, say hello in
-  Discussions.
+- **Helping with the decompilation:** a contributor guide is coming. Until then, say hello in Discussions.
 
 Please don't post, link or ask for ROMs or other game files anywhere in this repository.
 
