@@ -22,7 +22,7 @@ py "%~dp0gen_stubs.py" || exit /b 1
 py "%~dp0gen_data.py" || exit /b 1
 rem our changes to libultraship (N64 addresses in display lists): apply once to the pinned checkout
 rem (a fresh checkout gets the patch; a checkout already patched, or being edited, is left alone)
-git -C "%~dp0libultraship" apply --check "%~dp0patches\libultraship.patch" >nul 2>&1 && git -C "%~dp0libultraship" apply "%~dp0patches\libultraship.patch"
+git -C "%~dp0libultraship" apply --ignore-whitespace --check "%~dp0patches\libultraship.patch" >nul 2>&1 && git -C "%~dp0libultraship" apply --ignore-whitespace "%~dp0patches\libultraship.patch"
 if not exist "%~dp0build64\CMakeCache.txt" (
   "%CMAKE%" -S "%~dp0." -B "%~dp0build64" -G "Visual Studio 18 2026" -A x64 || exit /b 1
 )

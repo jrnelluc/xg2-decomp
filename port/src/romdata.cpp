@@ -6,6 +6,7 @@
 // Extreme-G 2 (USA), unpack the code blocks (LZSS / LZHUF, the same formats as tools/lzss.py and
 // tools/lhuf.py) and apply the recipe.
 #include "romdata.h"
+#include "p32.h"
 
 #include <algorithm>
 #include <atomic>
@@ -349,7 +350,7 @@ bool IsFuncStart(uint32_t v) {
 }
 void FixPtr(uint8_t* p) {  // big-endian N64 address -> PC pointer
     uint32_t v = Be32(p);
-    uintptr_t q = (uintptr_t)Relocate(v);
+    uint32_t q = xg2_p32_encode(Relocate(v));
     std::memcpy(p, &q, 4);
 }
 void FixU32(uint8_t* p) {
@@ -449,9 +450,9 @@ bool Looks32(const uint8_t* p, uint32_t nwords) {
 void Convert32(uint8_t* p, uint32_t nwords) {
     for (uint32_t i = 0; i < nwords; i++) {
         uint32_t w = Be32(p + i * 4);
-        uintptr_t out = w;
+        uint32_t out = w;
         if (w >= 0x80000000u && w < 0x80800000u) {
-            if (void* q = Relocate(w)) out = (uintptr_t)q;
+            if (void* q = Relocate(w)) out = xg2_p32_encode(q);
         }
         std::memcpy(p + i * 4, &out, 4);
     }
@@ -594,7 +595,7 @@ void ApplyOps(const Image& img, uint32_t lo, uint32_t hi) {
                     // Genuine integers in this range (about -2.1e9) or floats (about -1e-38) do not occur.
                     if (v >= 0x8004B400u && v < 0x80800000u) {
                         if (void* p = Relocate(v)) {
-                            v = (uint32_t)(uintptr_t)p;
+                            v = xg2_p32_encode(p);
                             gIntPointers++;
                         }
                     }
@@ -612,7 +613,7 @@ void ApplyOps(const Image& img, uint32_t lo, uint32_t hi) {
                     uint32_t v = Be32(src);
                     // an N64 address becomes the PC address; anything else is a number kept as is
                     // (4 bytes in both builds: the game's pointers are 4 bytes, docs/PORT_64BIT.md)
-                    uint32_t out = (v >= 0x80000000u && v < 0x80800000u) ? (uint32_t)(uintptr_t)Relocate(v) : v;
+                    uint32_t out = (v >= 0x80000000u && v < 0x80800000u) ? xg2_p32_encode(Relocate(v)) : v;
                     std::memcpy(dst, &out, 4);
                     dst += 4;
                     break;
@@ -1129,6 +1130,8 @@ std::string Xg2LoadRomData(const std::string& appDir, const std::string& romPath
 //   anything else -> as it is
 #ifdef _WIN32
 extern "C" char __ImageBase;  // the program's first byte in memory (the linker's)
+#elif defined(__APPLE__)
+extern "C" void xg2_image_range(uint32_t* lo, uint32_t* span);  // port/src/lowmem.cpp
 #else
 extern "C" char __ehdr_start[], _end[];
 #endif
@@ -1139,17 +1142,19 @@ extern "C" uint32_t xg2_n64_word(uint32_t w) {
         const uint8_t* m = (const uint8_t*)&__ImageBase;
         int32_t nt;  // (the PE header: e_lfanew at 0x3C; SizeOfImage 0x50 into the NT headers)
         std::memcpy(&nt, m + 0x3C, 4);
-        imgLo = (uint32_t)(uintptr_t)m;
+        imgLo = xg2_p32_encode(m);
         std::memcpy(&imgSpan, m + nt + 0x50, 4);
+#elif defined(__APPLE__)
+        xg2_image_range(&imgLo, &imgSpan);
 #else
-        imgLo = (uint32_t)(uintptr_t)__ehdr_start;
+        imgLo = xg2_p32_encode(__ehdr_start);
         imgSpan = (uint32_t)(_end - __ehdr_start);
 #endif
     }
-    if (w - imgLo < imgSpan) return xg2_pc_to_n64((const void*)(uintptr_t)w);
+    if (w - imgLo < imgSpan) return xg2_pc_to_n64(xg2_p32_decode(w));
     const uint32_t v = w | 0x80000000u;
     if (v != w && v - imgLo < imgSpan) {
-        if (const uint32_t a = xg2_pc_to_n64((const void*)(uintptr_t)v)) return a & 0x7FFFFFFFu;
+        if (const uint32_t a = xg2_pc_to_n64(xg2_p32_decode(v))) return a & 0x7FFFFFFFu;
     }
     return w;
 }

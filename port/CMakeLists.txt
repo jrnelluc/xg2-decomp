@@ -1,13 +1,24 @@
-# Extreme-G 2 PC port (docs/PLAN.md Phase 4). Configure from the repo root with port/build.bat (Windows) or
-# port/build_linux.sh (Linux).
+# Extreme-G 2 PC port (docs/PLAN.md Phase 4). Configure from the repo root with port/build.bat (Windows),
+# port/build_linux.sh (Linux) or port/build_macos.sh (macOS).
 cmake_minimum_required(VERSION 3.26)
 # libultraship's dependencies come from vcpkg (static triplets) through vcpkg's own toolchain file, libultraship's
 # documented manual route. Its automatic mode (USE_AUTO_VCPKG) would `git pull` vcpkg at every configure, changing
 # the build under us: off, the build never touches the network. A new checkout installs the packages once
-# (port/build.bat's and port/build_linux.sh's headers say how). vcpkg: $VCPKG_ROOT, else port/vcpkg
+# (port/build.bat's, port/build_linux.sh's and port/build_macos.sh's headers say how). vcpkg: $VCPKG_ROOT, else port/vcpkg
 set(USE_AUTO_VCPKG OFF CACHE BOOL "" FORCE)
 if(CMAKE_HOST_WIN32)
     set(VCPKG_TARGET_TRIPLET x64-windows-static CACHE STRING "")
+elseif(CMAKE_HOST_APPLE)
+    set(VCPKG_TARGET_TRIPLET arm64-osx CACHE STRING "")
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "")
+    endif()
+    if(CMAKE_C_COMPILER AND NOT CMAKE_OBJC_COMPILER)
+        set(CMAKE_OBJC_COMPILER "${CMAKE_C_COMPILER}" CACHE FILEPATH "" FORCE)
+    endif()
+    if(CMAKE_CXX_COMPILER AND NOT CMAKE_OBJCXX_COMPILER)
+        set(CMAKE_OBJCXX_COMPILER "${CMAKE_CXX_COMPILER}" CACHE FILEPATH "" FORCE)
+    endif()
 else()
     set(VCPKG_TARGET_TRIPLET x64-linux CACHE STRING "")
 endif()
@@ -40,10 +51,11 @@ else()
     add_compile_options("-ffile-prefix-map=${XG2_ROOT_DIR}/=")
 endif()
 if(NOT MSVC AND NOT WIN32)
-    # Linux: clang 19 or newer. The 4-byte stored pointers are Microsoft's __ptr32, which GCC doesn't have and clang
-    # has with -fms-extensions (docs/PORT_64BIT.md); PC_FN needs __typeof_unqual__ in C17 (clang 19)
+    # Linux and macOS: clang 19 or newer. The 4-byte stored pointers are Microsoft's __ptr32, which GCC doesn't have
+    # and clang has with -fms-extensions (docs/PORT_64BIT.md); PC_FN needs __typeof_unqual__ in C17 (clang 19,
+    # Homebrew's llvm on macOS: Apple's Xcode clang leaves __ptr32 off)
     if(NOT CMAKE_C_COMPILER_ID STREQUAL "Clang" OR CMAKE_C_COMPILER_VERSION VERSION_LESS 19)
-        message(FATAL_ERROR "the Linux build needs clang 19 or newer (port/build_linux.sh): found "
+        message(FATAL_ERROR "this build needs clang 19 or newer (port/build_linux.sh, port/build_macos.sh): found "
                 "${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
     endif()
     # debug info in Release too, so crashes can be traced (xg2.map names the rest)
@@ -65,15 +77,25 @@ if(NOT MSVC AND NOT WIN32)
     target_compile_options(xg2ptr32 PRIVATE -fno-rtti -fno-exceptions)
     target_compile_definitions(xg2ptr32 PRIVATE __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS)
     # at a fixed path: the objects that use it depend on the file (OBJECT_DEPENDS takes no generator expressions)
-    set(XG2_CLANG_PLUGIN_FILE "${CMAKE_BINARY_DIR}/clang/xg2ptr32.so")
-    set_target_properties(xg2ptr32 PROPERTIES PREFIX "" SUFFIX ".so" OUTPUT_NAME xg2ptr32
-                          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/clang")
+    if(APPLE)
+        # libultraship's interpreter runs the CPU flare-depth test (Xg2DepthAt, port/src/flarez.cpp), whose answers
+        # enter game memory: match x86/MSVC float rounding (no AArch64 fmadd fusion) and two's-complement wrap
+        add_compile_options(-fwrapv -ffp-contract=off)
+        target_link_options(xg2ptr32 PRIVATE -undefined dynamic_lookup)
+        set(XG2_CLANG_PLUGIN_FILE "${CMAKE_BINARY_DIR}/clang/xg2ptr32.dylib")
+        set_target_properties(xg2ptr32 PROPERTIES PREFIX "" SUFFIX ".dylib" OUTPUT_NAME xg2ptr32
+                              LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/clang")
+    else()
+        set(XG2_CLANG_PLUGIN_FILE "${CMAKE_BINARY_DIR}/clang/xg2ptr32.so")
+        set_target_properties(xg2ptr32 PROPERTIES PREFIX "" SUFFIX ".so" OUTPUT_NAME xg2ptr32
+                              LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/clang")
+        # libultraship links ${OPENGL_opengl_LIBRARY}, which CMake finds as libOpenGL.so.0: a library Ubuntu and Debian
+        # keep in a package of its own (libopengl0) that many desktops don't have, so the game would not start there.
+        # libGL.so.1 has the same functions and comes with every graphics driver: link that one
+        find_library(XG2_LIBGL NAMES GL REQUIRED)
+        set(OPENGL_opengl_LIBRARY "${XG2_LIBGL}" CACHE FILEPATH "" FORCE)
+    endif()
     set(XG2_CLANG_PLUGIN "-fpass-plugin=${XG2_CLANG_PLUGIN_FILE}")
-    # libultraship links ${OPENGL_opengl_LIBRARY}, which CMake finds as libOpenGL.so.0: a library Ubuntu and Debian
-    # keep in a package of its own (libopengl0) that many desktops don't have, so the game would not start there.
-    # libGL.so.1 has the same functions and comes with every graphics driver: link that one
-    find_library(XG2_LIBGL NAMES GL REQUIRED)
-    set(OPENGL_opengl_LIBRARY "${XG2_LIBGL}" CACHE FILEPATH "" FORCE)
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -87,6 +109,12 @@ add_subdirectory(libultraship)
 # Dear ImGui's source, built into the exe as an array (gen: <build>/ui_font.c, made again when the font changes)
 include(FetchContent)
 FetchContent_GetProperties(ImGui)
+if(APPLE)
+    # ImGui's SDL3 backend guards its Cocoa handle lookup with this private SDL build flag.
+    # Without it Metal treats the numeric SDL window ID of a detached popup as an NSWindow*.
+    set_property(SOURCE "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" TARGET_DIRECTORY ImGui
+                 APPEND PROPERTY COMPILE_DEFINITIONS SDL_VIDEO_DRIVER_COCOA=1)
+endif()
 set(XG2_UI_FONT "${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf")
 set(XG2_UI_FONT_C "${CMAKE_CURRENT_BINARY_DIR}/ui_font.c")
 if(NOT EXISTS "${XG2_UI_FONT}")
@@ -197,6 +225,22 @@ if(WIN32)
     # which held the builder's Windows user name (issue #4). (Not the usual %_PDB%: the Visual Studio generator
     # passes its % signs on doubled, and the exe then named "%%%xg2.pdb%%%", which no debugger finds.)
     target_link_options(xg2 PRIVATE "/PDBALTPATH:xg2.pdb")
+elseif(APPLE)
+    target_link_libraries(xg2 PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,xg2game>" ${CMAKE_DL_LIBS})
+    target_compile_options(xg2 PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-fms-extensions -fwrapv -fno-strict-aliasing
+        -ffp-contract=off -Wno-microsoft -Wno-ignored-attributes ${XG2_CLANG_PLUGIN}>)
+    set_source_files_properties(${XG2_SOURCES} PROPERTIES OBJECT_DEPENDS "${XG2_CLANG_PLUGIN_FILE}")
+    target_link_options(xg2 PRIVATE
+        "-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/gen/data_alias.macho"
+        "-Wl,-segprot,__XG2ARENA,---,rw"
+        "-Wl,-map,$<TARGET_FILE_DIR:xg2>/xg2.map")
+    find_program(XG2_DSYMUTIL dsymutil)
+    if(XG2_DSYMUTIL)
+        add_custom_command(TARGET xg2 POST_BUILD
+            COMMAND "${XG2_DSYMUTIL}" "$<TARGET_FILE:xg2>" -o "$<TARGET_FILE:xg2>.dSYM"
+            COMMAND ${CMAKE_STRIP} -S "$<TARGET_FILE:xg2>"
+            VERBATIM)
+    endif()
 else()
     target_link_libraries(xg2 PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,xg2game>" ${CMAKE_DL_LIBS})
     # the port's own code shares the game's structures (P32: __ptr32, -fms-extensions). It was written for MSVC,

@@ -3,6 +3,7 @@
  * ROM holds (it is read a byte at a time); raw 16-bit samples are swapped on load (A_LOADBUFF_SWAP).
  * Addresses in commands are host addresses (port/src/audio_al.h, AL_ADDR). */
 #include "audio_al.h"
+#include "p32.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -28,7 +29,7 @@ static inline s16 *S16(u32 dmem) { return (s16 *)(sDmem + (dmem & (DMEM_SIZE - 1
 static inline u8 *U8(u32 dmem) { return sDmem + (dmem & (DMEM_SIZE - 1)); }
 static inline s16 clamp16(s32 v) { return (s16)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
 static inline u32 align(u32 v, u32 a) { return (v + a - 1) & ~(a - 1); }
-static inline void *HOST(u32 w1) { return (void *)(uintptr_t)w1; }
+static inline void *HOST(u32 w1) { return xg2_p32_decode(w1); }
 
 static void initLut(void) {
     static int done = 0;

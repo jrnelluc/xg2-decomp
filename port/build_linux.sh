@@ -51,8 +51,8 @@ python3 "$PORT/gen_sources.py"
 python3 "$PORT/gen_stubs.py"
 python3 "$PORT/gen_data.py"
 # libultraship's changes for this game (a fresh checkout gets the patch; one already patched is left alone)
-if git -C "$PORT/libultraship" apply --check "$PORT/patches/libultraship.patch" > /dev/null 2>&1; then
-    git -C "$PORT/libultraship" apply "$PORT/patches/libultraship.patch"
+if git -C "$PORT/libultraship" apply --ignore-whitespace --check "$PORT/patches/libultraship.patch" > /dev/null 2>&1; then
+    git -C "$PORT/libultraship" apply --ignore-whitespace "$PORT/patches/libultraship.patch"
 fi
 
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then

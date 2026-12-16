@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "p32.h"
 #include "pcmusic.h"
 #include "pcsfx.h"
 
@@ -63,7 +64,10 @@ uint32_t Get32(const uint8_t* p) {
     std::memcpy(&v, p, 4);
     return v;
 }
-uint8_t* Ptr(const uint8_t* field) { return (uint8_t*)(uintptr_t)Get32(field); }
+uint8_t* Ptr(const uint8_t* field) {
+    const uint32_t v = Get32(field);
+    return v ? (uint8_t*)xg2_p32_decode(v) : nullptr;
+}
 
 std::string Lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
@@ -168,8 +172,12 @@ void Load() {
     sLoaded = -1;
     const std::string dir = WavsDir();
     if (dir.empty()) return;
-    if (((uintptr_t)(sSamples + sizeof sSamples) >> 32) != 0 || ((uintptr_t)(sTables + kSounds) >> 32) != 0) {
-        std::fprintf(stderr, "[xg2] PC sound effects: this program's memory is not below 4 GB; left off\n");
+    const uint8_t* const sEnd = sSamples + sizeof(sSamples) - 1;
+    const uint8_t* const tBeg = &sTables[0][0];
+    const uint8_t* const tEnd = &sTables[kSounds - 1][sizeof(sTables[0]) - 1];
+    if (xg2_p32_decode(xg2_p32_encode(sSamples)) != sSamples || xg2_p32_decode(xg2_p32_encode(sEnd)) != sEnd ||
+        xg2_p32_decode(xg2_p32_encode(tBeg)) != tBeg || xg2_p32_decode(xg2_p32_encode(tEnd)) != tEnd) {
+        std::fprintf(stderr, "[xg2] PC sound effects: this program's memory is not in the 32-bit arena; left off\n");
         return;
     }
     std::map<std::string, std::string> files;  // (names as they are on disk: Linux tells case apart)
@@ -183,7 +191,7 @@ void Load() {
     std::vector<int16_t> pc, n64;
     for (const Match& m : kMatches) {
         if (m.sound < 0 || m.sound >= sBank || sSound[m.sound] == nullptr || sHas[m.sound]) continue;
-        const uint8_t* wt = (const uint8_t*)(uintptr_t)sOwn[m.sound];
+        const uint8_t* wt = sOwn[m.sound] ? (const uint8_t*)xg2_p32_decode(sOwn[m.sound]) : nullptr;
         auto it = files.find(m.file);
         if (wt == nullptr || it == files.end() || !ReadWav(it->second, pc) || (int)pc.size() != m.pcLen) continue;
         if (!DecodeN64(wt, n64) || (int)n64.size() != m.n64Len) continue;  // (another ROM or PC release: not ours)
@@ -203,7 +211,7 @@ void Load() {
         }
         sUsed = at + bytes;
         uint8_t* t = sTables[m.sound];
-        const uint32_t base = (uint32_t)(uintptr_t)(sSamples + at);
+        const uint32_t base = xg2_p32_encode(sSamples + at);
         const int32_t len = (int32_t)bytes;
         std::memset(t, 0, 20);
         std::memcpy(t, &base, 4);
@@ -234,7 +242,7 @@ void Apply() {  // (the lock is held)
     int n = 0;
     for (int i = 0; i < sBank; i++) {
         if (!sHas[i]) continue;
-        const uint32_t to = on ? (uint32_t)(uintptr_t)sTables[i] : sOwn[i];
+        const uint32_t to = on ? xg2_p32_encode(sTables[i]) : sOwn[i];
         std::memcpy(sSound[i] + 8, &to, 4);  // ALSound.wavetable: read when a sound is started
         n++;
     }
@@ -282,7 +290,7 @@ void xg2_pcsfx_bank(uint8_t* file) {
 
 // is this sample address one of ours (in memory already: no cartridge read)?
 int xg2_pcsfx_has(uint32_t addr) {
-    const uint32_t lo = (uint32_t)(uintptr_t)sSamples;
+    const uint32_t lo = xg2_p32_encode(sSamples);
     return addr >= lo && addr - lo < sizeof sSamples;
 }
 }

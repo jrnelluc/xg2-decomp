@@ -112,7 +112,7 @@ Acmd *alAdpcmPull(void *filter, s16 *outp, s32 outCount, s32 sampleOffset, Acmd 
         }
         /* continue from the loop start */
         f->lastsam = f->loop.start & 0xF;
-        f->memin = (s32)(uintptr_t)f->table->base + ADPCMFBYTES * ((s32)(f->loop.start >> LFSAMPLES) + 1);
+        f->memin = (s32)xg2_p32_encode(f->table->base) + ADPCMFBYTES * ((s32)(f->loop.start >> LFSAMPLES) + 1);
         f->sample = f->loop.start;
 
         bEnd = *outp;
@@ -138,7 +138,7 @@ Acmd *alAdpcmPull(void *filter, s16 *outp, s32 outCount, s32 sampleOffset, Acmd 
 
     /* not looping: zero what lies past the end of the wave */
     nSam = nframes << LFSAMPLES;
-    overFlow = f->memin + nbytes - ((s32)(uintptr_t)f->table->base + f->table->len);
+    overFlow = f->memin + nbytes - ((s32)xg2_p32_encode(f->table->base) + f->table->len);
     if (overFlow < 0) overFlow = 0;
     nOver = (overFlow / ADPCMFBYTES) << LFSAMPLES;
     if (nOver > nSam + nLeft) nOver = nSam + nLeft;
@@ -195,7 +195,7 @@ Acmd *alRaw16Pull(void *filter, s16 *outp, s32 outCount, s32 sampleOffset, Acmd 
             dramAlign = 0;
         }
         *outp += dramAlign;
-        f->memin = (s32)(uintptr_t)f->table->base + (f->loop.start << 1);
+        f->memin = (s32)xg2_p32_encode(f->table->base) + (f->loop.start << 1);
         f->sample = f->loop.start;
         op = *outp;
         while (outCount > nSam) {
@@ -222,7 +222,7 @@ Acmd *alRaw16Pull(void *filter, s16 *outp, s32 outCount, s32 sampleOffset, Acmd 
     }
 
     nbytes = outCount << 1;
-    overFlow = f->memin + nbytes - ((s32)(uintptr_t)f->table->base + f->table->len);
+    overFlow = f->memin + nbytes - ((s32)xg2_p32_encode(f->table->base) + f->table->len);
     if (overFlow < 0) overFlow = 0;
     if (overFlow > nbytes) overFlow = nbytes;
     if (overFlow < nbytes) {
@@ -259,7 +259,7 @@ s32 alLoadParam(void *filter, s32 paramID, void *param) { /* 80083638 */
         case AL_FILTER_SETUP: /* set the wave table */
             a->table = t = (ALWaveTable *)param;
             a->sample = 0;
-            a->memin = (s32)(uintptr_t)t->base;
+            a->memin = (s32)xg2_p32_encode(t->base);
             switch (t->type) {
                 case AL_ADPCM_WAVE:
                     f->handler = alAdpcmPull;
@@ -291,7 +291,7 @@ s32 alLoadParam(void *filter, s32 paramID, void *param) { /* 80083638 */
             a->first = 1;
             a->sample = 0;
             if ((t = a->table) != 0) {
-                a->memin = (s32)(uintptr_t)t->base;
+                a->memin = (s32)xg2_p32_encode(t->base);
                 if (t->type == AL_ADPCM_WAVE) {
                     if (t->waveInfo.adpcmWave.loop) a->loop.count = t->waveInfo.adpcmWave.loop->count;
                 } else if (t->type == AL_RAW16_WAVE) {
@@ -754,7 +754,7 @@ s32 alSaveParam(void *filter, s32 paramID, void *param) { /* 80085FB8 */
             f->source = (ALFilter *)param;
             break;
         case AL_FILTER_SET_DRAM:
-            a->dramout = (s32)(intptr_t)param;
+            a->dramout = (s32)xg2_p32_al_addr((uintptr_t)param);
             break;
     }
     return 0;

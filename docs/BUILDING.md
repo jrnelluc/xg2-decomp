@@ -1,6 +1,6 @@
 # Building SkylineDrop from source
 
-This builds the game itself (`xg2.exe` on Windows, `xg2` on Linux) from the source in this repository. The
+This builds the game itself (`xg2.exe` on Windows, `xg2` on Linux and macOS) from the source in this repository. The
 build needs **no ROM and no game files**: like the release downloads, the program reads everything from your own
 Extreme-G 2 ROM (USA) when it first starts.
 
@@ -75,6 +75,44 @@ bash port/build_linux.sh
 
 The game is `port/build-linux/xg2`. The header of `port/build_linux.sh` has more detail, including how the
 release builds are made on Ubuntu 22.04 so they run on older systems.
+
+## macOS (Apple Silicon)
+
+You need macOS 14.0 or newer, Xcode Command Line Tools, Homebrew's LLVM 19 or newer (Apple's Xcode clang does not
+support `__ptr32`, and `port/clang/xg2_ptr32.cpp` builds against LLVM's development headers), cmake 3.26+, ninja,
+pkg-config, Python 3 and git:
+
+```sh
+brew install llvm cmake ninja pkg-config
+```
+
+Then, in the repository's folder:
+
+```sh
+git clone https://github.com/Kenix3/libultraship port/libultraship
+git -C port/libultraship checkout c6ecfdb491cc3a0d08aa04eff2f17f0bf5946297
+
+git clone https://github.com/microsoft/vcpkg ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+~/vcpkg/vcpkg install zlib bzip2 sdl3 glew libzip nlohmann-json tinyxml2 spdlog \
+  --triplet arm64-osx --overlay-triplets=port/vcpkg-triplets
+
+bash port/build_macos.sh
+```
+
+The game is `port/build-macos/xg2` and `port/build-macos/SkylineDrop.app`. `bash port/build_macos.sh` again rebuilds
+only what changed.
+
+The app stores settings, saves, logs and the installed ROM in `~/Library/Application Support/SkylineDrop/`.
+To test with a separate profile, set `RECOMPLAUNCHER_DATA` to an empty directory when launching the executable.
+
+Close the app before running the replay checks. From the repository root, pass the path to your own USA ROM.
+
+```sh
+python3 tools/replay_test.py --compare --window hidden --rom "/path/to/baserom.us.z64"
+```
+
+Repeat with `--smooth 120` and `--smooth 240` to check interpolation against the same reference fingerprints.
 
 ## Checking your build
 

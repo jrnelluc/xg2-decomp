@@ -3,6 +3,15 @@ extern s32 D_800E1F70, D_800E1F6C, D_800E1F68, D_800E1F44, D_800E4990, D_800E4A9
     for (i = 0; i < D_800E1F70; i++) {
         if (D_800E4858[i] == D_800E1F6C) break;
     }
+#ifdef TARGET_PC
+    /* Updates can outrun draws. If the outgoing animation ends before the destination's
+       six draws of deferred cleanup, keep it pending until 800C5C9C retires that entry.
+       Otherwise the cache hit clears the target but leaves phase 2 to switch again. */
+    if (i < D_800E1F70 && D_800E4990 == 0 && D_800E4A9C == 2) {
+        D_800E1F78 = 0.0f;
+        return;
+    }
+#endif
     D_800E1F44 = D_800E1F68;
     if (D_800E1F48[0] == D_800E1F6C) {
         for (j = 0; j < 7; j++) D_800E1F48[j] = D_800E1F48[j + 1];

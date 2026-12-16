@@ -49,17 +49,22 @@ import argparse, json, os, queue, shutil, struct, subprocess, sys, threading, ti
 from concurrent.futures import ThreadPoolExecutor
 
 LINUX = sys.platform.startswith("linux")
+MACOS = sys.platform == "darwin"
+POSIX = LINUX or MACOS
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REL = os.path.join(ROOT, "port", "build64", "Release")
-EXE = MAIN = os.path.join(ROOT, "port", "build-linux", "xg2") if LINUX else os.path.join(REL, "xg2.exe")
+EXE = MAIN = (os.path.join(ROOT, "port", "build-macos", "xg2") if MACOS
+              else os.path.join(ROOT, "port", "build-linux", "xg2") if LINUX
+              else os.path.join(REL, "xg2.exe"))
 OTHER = None      # --cross: the check build's exe
 ROM = None        # --rom
 SMOOTH = None     # --smooth: smooth frame pacing at this rate
 SHOW = None       # --window: a ShowWindow value for the game's window (Windows)
 DESKTOP = None    # --window hidden: the name of a desktop of their own for the game's windows (Windows)
 OFFSCREEN = False # --window hidden on Linux: SDL's offscreen video driver (no window anywhere)
+MACOS_HIDDEN = False # --window hidden on macOS: hidden Metal window (XG2_WINDOW_HIDDEN=1)
 REPLAYS = os.path.join(ROOT, "tests", "replays")
-OUT = os.path.join(REPLAYS, "out-linux" if LINUX else "out")
+OUT = os.path.join(REPLAYS, "out-macos" if MACOS else "out-linux" if LINUX else "out")
 RUN = os.path.join(OUT, "run")
 ATTRACT = ("attract", "idle:21600")
 # the attract demo (4 AI bikes: D_80091968 = 4) on each of the 12 race tracks: XG2_DEMO_TRACK (src/overlay_1/800DE4B0.c,
@@ -89,9 +94,13 @@ def cfg_rom(folder):
 
 
 def rom_path():
-    rom = ROM or (cfg_rom(os.path.dirname(EXE)) if LINUX else None) or cfg_rom(REL)
+    rom = ROM or (cfg_rom(os.path.dirname(EXE)) if POSIX else None) or cfg_rom(REL)
+    if not rom and MACOS:
+        app_data = os.path.expanduser("~/Library/Application Support/SkylineDrop")
+        base = os.path.join(ROOT, "baserom.us.z64")
+        rom = cfg_rom(app_data) or (base if os.path.exists(base) else None)
     if not rom or not os.path.exists(rom):
-        sys.exit("replay_test: no ROM: start port/build64/Release/xg2.exe once and choose it (Linux: or --rom)")
+        sys.exit("replay_test: no ROM: start port/build64/Release/xg2.exe once and choose it (Linux/macOS: or --rom)")
     return rom
 
 
@@ -129,7 +138,7 @@ def setup_run(pak=None, config=None, run=None):
     # (DirectX shaders: the game keeps them in cache/, beside the settings before 12-12)
     caches = [c for c in (os.path.join(REL, "cache", "shader_cache.bin"), os.path.join(REL, "shader_cache.bin"))
               if os.path.exists(c)]
-    if caches and not LINUX:
+    if caches and not POSIX:
         os.makedirs(os.path.join(RUN, "cache"), exist_ok=True)
         shutil.copy2(caches[0], os.path.join(RUN, "cache", "shader_cache.bin"))
     p = os.path.join(RUN, "saves", "test.mpk")
@@ -182,8 +191,60 @@ def popen_fixed(cmd, cwd, env):
     """start the game with Windows' bottom-up address randomisation off for it (a per-process launch option), so its
     thread stacks sit at the same addresses on every run: the game keeps pointers into its stack in its globals
     (port/src/testmode.cpp). Returns (process handle, pid).
-    Linux: address randomisation off for it (personality ADDR_NO_RANDOMIZE, as setarch -R); no output, so the
-    game writes its log (logs/xg2.log), as on Windows. Returns the Popen."""
+    Linux: address randomisation off for it (personality ADDR_NO_RANDOMIZE, as setarch -R); macOS: posix_spawn with
+    _POSIX_SPAWN_DISABLE_ASLR; no output, so the game writes its log (logs/xg2.log), as on Windows."""
+    if MACOS:
+        import ctypes
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+        libc.posix_spawn_file_actions_addchdir_np.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        attr = ctypes.create_string_buffer(64)
+        if libc.posix_spawnattr_init(attr) != 0:
+            raise OSError("posix_spawnattr_init")
+        libc.posix_spawnattr_setflags(attr, ctypes.c_short(0x0100))  # _POSIX_SPAWN_DISABLE_ASLR
+        fa = ctypes.create_string_buffer(64)
+        if libc.posix_spawn_file_actions_init(fa) != 0:
+            libc.posix_spawnattr_destroy(attr)
+            raise OSError("posix_spawn_file_actions_init")
+        libc.posix_spawn_file_actions_addchdir_np(fa, os.fsencode(cwd))
+        for fd, flg in ((0, os.O_RDONLY), (1, os.O_WRONLY), (2, os.O_WRONLY)):
+            libc.posix_spawn_file_actions_addopen(fa, fd, b"/dev/null", flg, 0)
+        argv_b = [os.fsencode(x) for x in cmd] + [None]
+        env_b = [os.fsencode("%s=%s" % kv) for kv in env.items()] + [None]
+        argv_p = (ctypes.c_char_p * len(argv_b))(*argv_b)
+        env_p = (ctypes.c_char_p * len(env_b))(*env_b)
+        pid = ctypes.c_int(0)
+        rc = libc.posix_spawn(ctypes.byref(pid), argv_b[0], fa, attr, argv_p, env_p)
+        libc.posix_spawn_file_actions_destroy(fa)
+        libc.posix_spawnattr_destroy(attr)
+        if rc != 0:
+            raise OSError(rc, os.strerror(rc), cmd[0])
+
+        class _MacProc:
+            def __init__(self, p):
+                self.pid = p
+                self.returncode = None
+
+            def wait(self, timeout=None):
+                if self.returncode is not None:
+                    return self.returncode
+                end = None if timeout is None else time.time() + timeout
+                while True:
+                    wpid, st = os.waitpid(self.pid, os.WNOHANG if end is not None else 0)
+                    if wpid == self.pid:
+                        self.returncode = os.waitstatus_to_exitcode(st)
+                        return self.returncode
+                    if end is not None and time.time() >= end:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    time.sleep(0.05)
+
+            def kill(self):
+                if self.returncode is None:
+                    try:
+                        os.kill(self.pid, 9)
+                    except ProcessLookupError:
+                        pass
+
+        return _MacProc(pid.value)
     if LINUX:
         libc = linux_libc()
 
@@ -249,7 +310,7 @@ def wait_fixed(h, timeout, grows=None):
     """wait for a process from popen_fixed: its exit code, or None (then it is killed) after timeout seconds, or
     once the file `grows` (the run's fingerprints, written in 64 KB blocks: every few seconds) has not grown for
     STALL seconds: a stuck run ends in minutes, not at the timeout"""
-    if LINUX:
+    if POSIX:
         t0 = last = time.time()
         size = -1
         while True:
@@ -290,6 +351,18 @@ def wait_fixed(h, timeout, grows=None):
 
 
 def running():
+    if MACOS:
+        import ctypes
+        lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        buf = ctypes.create_string_buffer(4096)
+        root = os.path.realpath(ROOT) + os.sep
+        exes = {os.path.realpath(e) for e in (EXE, OTHER) if e}
+        for s in subprocess.run(["pgrep", "-x", "xg2"], capture_output=True, text=True).stdout.split():
+            if lib.proc_pidpath(int(s), buf, len(buf)) > 0:
+                p = os.path.realpath(buf.value.decode("utf-8", "replace"))
+                if p in exes or p.startswith(root):
+                    return True
+        return False
     if LINUX:
         return subprocess.run(["pgrep", "-x", "xg2"], capture_output=True).returncode == 0
     return b"xg2.exe" in subprocess.run(["tasklist", "/FI", "IMAGENAME eq xg2.exe"], capture_output=True).stdout
@@ -303,10 +376,12 @@ def run_game(env_extra, fp_out, pak=None, config=None, timeout=TIMEOUT, stall=Tr
     pakp = setup_run(pak, config, RUN)
     env = dict(os.environ)
     for k in ("XG2_RECORD", "XG2_REPLAY", "XG2_TEST_PACED", "XG2_FP_DUMP", "XG2_PRESS", "XG2_PADS", "XG2_DEMO_TRACK",
-              "XG2_VARLOG", "XG2_TEST_SMOOTH"):
+              "XG2_VARLOG", "XG2_TEST_SMOOTH", "XG2_WINDOW_HIDDEN"):
         env.pop(k, None)
     if SMOOTH:
         env["XG2_TEST_SMOOTH"] = str(SMOOTH)
+    if MACOS_HIDDEN:
+        env["XG2_WINDOW_HIDDEN"] = "1"
     if OFFSCREEN:
         # Linux: the game draws into a surface no display has (SDL's "offscreen" driver, OpenGL through EGL).
         # Tried 12-11 in WSL: the same graphics driver file is loaded as with a window, the game state is
@@ -617,11 +692,12 @@ def main():
                          "SDL's offscreen driver); back, min (Windows: shown without being activated, or "
                          "minimised: tried 12-11, both still took the keyboard)")
     a = ap.parse_args()
-    global OTHER, EXE, MAIN, ROM, SMOOTH, SHOW, DESKTOP, OFFSCREEN
+    global OTHER, EXE, MAIN, ROM, SMOOTH, SHOW, DESKTOP, OFFSCREEN, MACOS_HIDDEN
     OFFSCREEN = a.window == "hidden" and LINUX
+    MACOS_HIDDEN = a.window == "hidden" and MACOS
     SMOOTH = a.smooth
     SHOW = {"back": 4, "min": 7}.get(a.window)  # SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE
-    DESKTOP = "xg2-replay-tests" if a.window == "hidden" and not LINUX else None
+    DESKTOP = "xg2-replay-tests" if a.window == "hidden" and not POSIX else None
     if a.exe:
         EXE = MAIN = os.path.abspath(a.exe)
     if a.rom:
@@ -629,7 +705,8 @@ def main():
     if a.cross and not a.other:
         sys.exit("replay_test: --cross needs --with BUILD (the check build to compare with)")
     if a.other:
-        OTHER = os.path.join(ROOT, "port", a.other, "Release", "xg2.exe")
+        OTHER = (os.path.join(ROOT, "port", a.other, "xg2") if POSIX
+                 else os.path.join(ROOT, "port", a.other, "Release", "xg2.exe"))
     if running():
         sys.exit("replay_test: xg2.exe is running; close it first")
     for exe in ((OTHER, MAIN) if a.cross else (EXE,)):

@@ -28,6 +28,14 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #define XG2_NOINLINE __declspec(noinline)
+#elif defined(__APPLE__)
+#define __STDC_WANT_LIB_EXT1__ 1
+#include <string.h>
+#include <cstdint>
+#include <sys/mman.h>
+#include <cstring>
+#define XG2_NOINLINE __attribute__((noinline))
+extern "C" void xg2_image_range(uint32_t* lo, uint32_t* span);  // port/src/lowmem.cpp
 #else
 #include <sys/mman.h>
 #include <cstring>
@@ -47,6 +55,7 @@ extern "C" char __ehdr_start[], _end[];  // the program's first and last byte in
 #include <vector>
 
 #include "romdata.h"
+#include "p32.h"
 
 // one line in the log per race start (port/drafts/80052F5C.c): the game's mode, track, layout (0-2, 3-5 mirrored:
 // which of the track's objects exist), and the class setting it may come from; makes bug reports reproducible
@@ -225,11 +234,15 @@ uint64_t Fingerprint() {
 #ifdef _WIN32
         const uint8_t* m = (const uint8_t*)GetModuleHandleW(nullptr);
         const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(m + ((const IMAGE_DOS_HEADER*)m)->e_lfanew);
-        sImgLo = (uint32_t)(uintptr_t)m;
+        sImgLo = xg2_p32_encode(m);
         sImgSpan = nt->OptionalHeader.SizeOfImage > kImgSpan ? nt->OptionalHeader.SizeOfImage : kImgSpan;
+#elif defined(__APPLE__)
+        uint32_t size = 0;
+        xg2_image_range(&sImgLo, &size);
+        sImgSpan = size > kImgSpan ? size : kImgSpan;
 #else
         const uint32_t size = (uint32_t)(_end - __ehdr_start);
-        sImgLo = (uint32_t)(uintptr_t)__ehdr_start;
+        sImgLo = xg2_p32_encode(__ehdr_start);
         sImgSpan = size > kImgSpan ? size : kImgSpan;
 #endif
     }
@@ -257,7 +270,7 @@ uint64_t Fingerprint() {
 uint32_t AsN64(uint32_t w) {
     for (unsigned i = 0; i < xg2_data_seg_count; i++) {
         const XG2DataSeg& s = xg2_data_segs[i];
-        const uint32_t pc = (uint32_t)(uintptr_t)s.pc;
+        const uint32_t pc = xg2_p32_encode(s.pc);
         if (w - pc < s.end - s.start) return s.start + (w - pc);
     }
     return w;
@@ -550,6 +563,8 @@ XG2_NOINLINE void xg2_test_scrub(void) {
     uint8_t buf[24 * 1024];
 #ifdef _WIN32
     SecureZeroMemory(buf, sizeof buf);
+#elif defined(__APPLE__)
+    memset_s(buf, sizeof buf, 0, sizeof buf);
 #else
     explicit_bzero(buf, sizeof buf);  // (not removed by the optimiser, as SecureZeroMemory)
 #endif

@@ -19,6 +19,8 @@
    inside game code (port/src/ultra.cpp TryPreempt) */
 #ifdef _WIN32
 #pragma code_seg(".text$xg2")
+#elif defined(__APPLE__)
+#pragma clang section text = "__TEXT,__xg2_text,regular,pure_instructions"
 #else
 #pragma clang section text = "xg2_text"
 #endif

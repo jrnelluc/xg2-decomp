@@ -11,7 +11,7 @@
 <a href="https://ko-fi.com/nelluc"><img alt="Buy me a coffee on Ko-fi" src="https://raw.githubusercontent.com/jrnelluc/xg2-decomp/main/docs/badges/kofi.svg" height="48"></a>
 
 **SkylineDrop is a byte-matching decompilation of the Nintendo 64 game Extreme-G 2, and a native port built from
-it for Windows, Linux and Steam Deck.** Not an emulator, and not the 1999 PC version: the 1998 Nintendo 64
+it for Windows, Linux, Steam Deck and Apple Silicon Macs.** Not an emulator, and not the 1999 PC version: the 1998 Nintendo 64
 racer, rebuilt from its own code. You supply your own ROM.
 
 Function by function, the game's machine code has been turned back into C that compiles to the **exact
@@ -48,7 +48,7 @@ What the N64 had is in brackets after each one.
 - **Picture style:** the original picture, or a darker, deeper one like the game on a CRT: dark and middle
   tones get deeper while the lights stay bright. **N64 on a CRT** was matched by eye against a real N64 on a
   CRT; **Night** and **Midnight** go darker, or set your own.
-- **Graphics options:** anti-aliasing, texture filtering, VSync, fullscreen, DirectX 11 or OpenGL.
+- **Graphics options:** anti-aliasing, texture filtering, VSync, fullscreen, DirectX 11, OpenGL or Metal.
 - **No shader stutter:** every shader the game uses ships in a list and is built once at first start (a second
   or two, with a progress bar), then kept on disk. Nothing compiles mid-race, and after an update only the
   changed ones are rebuilt.
@@ -120,11 +120,13 @@ catalog, point it at your ROM once, and press Play. It keeps the game up to date
 - **Steam Deck:** in Desktop Mode, download the AppImage as on Linux, then add it to Steam (Games > Add a
   Non-Steam Game to My Library) and start it from Game Mode, so Steam hands the controls over as a gamepad.
 
+**On an Apple Silicon Mac** with macOS 14 or newer, [build from source](docs/BUILDING.md#macos-apple-silicon)
+and open `port/build-macos/SkylineDrop.app`.
+
 The first time, the game asks for your ROM: it lists the ones it finds on your computer (pick one with the
 mouse or a controller) and keeps a copy, so you only do this once.
 
-**You'll need:** a graphics card with DirectX 11 or OpenGL 3.0 (almost any from 2010 on) and your own copy of
-the game.
+**You'll need** your own copy of the game and support for DirectX 11, OpenGL 3.0 or Metal on macOS.
 
 **Supported ROM:** Extreme-G 2 (USA), game code `NG2E`, in any of the three common formats, loose or in a
 `.zip`. Other versions (PAL, Japan) are not supported yet.
@@ -147,7 +149,7 @@ the game.
 | Windows 10 / 11 (64-bit) | Released (1.0.3) |
 | Linux, native | Released (1.0.3): any 64-bit Linux from 2022 on (glibc 2.35) |
 | Steam Deck | Released (1.0.3): the native Linux build, tested on a real Deck, or the Windows build through Proton |
-| macOS | Planned later |
+| macOS 14 or newer (Apple Silicon) | [Build from source](docs/BUILDING.md#macos-apple-silicon) with Metal |
 
 The Windows and Linux builds play the same game: the same recorded races give the same result on both, value
 for value.
@@ -206,7 +208,7 @@ Found something? See [Reporting bugs and feedback](#reporting-bugs-and-feedback)
 - **Level editor:** a separate Windows program to build your own maps and edit the originals
 - **Smarter AI:** an optional, tougher opponent beside the original
 - **Ghost sharing** and **online leaderboards** for time trials
-- **macOS** and other ROM versions (PAL, Japan)
+- Other ROM versions (PAL, Japan)
 
 <!-- progress:start -->
 ## Decompilation progress
@@ -225,7 +227,7 @@ Found something? See [Reporting bugs and feedback](#reporting-bugs-and-feedback)
 ## How it works
 
 The decompilation turns the game's machine code back into C, function by function, until the C compiles to
-exactly the original bytes with the game's own compiler. The port builds that same C for Windows and Linux on
+exactly the original bytes with the game's own compiler. The port builds that same C for Windows, Linux and macOS on
 [libultraship](https://github.com/Kenix3/libultraship) (graphics, sound, input and the options menu). Game data
 never enters the build: at start-up the port reads it from your ROM.
 
@@ -282,7 +284,7 @@ cartridge disagree, we treat it as a bug in the port.
 
 ## Building from source
 
-The game builds from this repository on Windows and Linux with no ROM and no game files: see
+The game builds from this repository on Windows, Linux and macOS with no ROM and no game files: see
 [docs/BUILDING.md](docs/BUILDING.md). The recorded races in `tests/replays/` check that your build plays exactly
 like the release.
 

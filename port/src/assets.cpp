@@ -8,6 +8,7 @@
 //   every field it visits.
 // Texture and sample bytes stay as they are: the renderer and the audio code read them byte by byte.
 #include "romdata.h"
+#include "p32.h"
 
 #include <algorithm>
 #ifdef _WIN32
@@ -224,7 +225,8 @@ void* Rel(u8* base, void* field) {  // big-endian offset stored in a pointer fie
     u32 off;
     std::memcpy(&off, field, 4);
     void* p = off ? base + off : nullptr;
-    std::memcpy(field, &p, 4);
+    u32 enc = xg2_p32_encode(p);
+    std::memcpy(field, &enc, 4);
     return p;
 }
 
@@ -560,7 +562,7 @@ void xg2_convert_track_blk(u8* blk, u32 size, u32 mdoff) {
 // the pool gives out bytes from addr (func_8004D434, func_8004D4A8, func_8004D808): what was there is gone
 void xg2_heap_alloc(u32 addr, u32 bytes) {
     if (!addr) return;
-    const u8* p = (const u8*)(uintptr_t)addr;
+    const u8* p = (const u8*)xg2_p32_decode(addr);
     xg2_area_reused(p);  // (romdata.cpp: an unloaded overlay's area is heap)
     if (sTrackBlocks.empty()) return;
     DropTyped(p, p + bytes);

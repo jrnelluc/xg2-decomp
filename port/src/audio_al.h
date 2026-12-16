@@ -91,7 +91,20 @@ enum {
 #define A_MAIN 0x00
 #define A_MIX 0x10
 
-#define AL_ADDR(p) ((u32)(uintptr_t)(p)) /* RDRAM addresses in commands are host addresses (below 4 GB: PORT_64BIT.md) */
+/* RDRAM addresses in RSP audio commands are 4-byte encoded host addresses (PORT_64BIT.md). Command builders receive
+ * both 64-bit host pointers (f->state, book) and already-encoded 32-bit addresses returned by the game's s32 DMA
+ * callback (possibly sign-extended via `dramLoc - dramAlign`). On AArch64 (__PAGEZERO is 4 GB), 64-bit host pointers
+ * always have upper 32 bits != 0 and != 0xFFFFFFFF. */
+static inline u32 xg2_p32_al_addr(uintptr_t v) {
+#ifdef __aarch64__
+    u32 hi = (u32)(v >> 32);
+    if (hi == 0u || hi == 0xFFFFFFFFu) return (u32)v;
+    return xg2_p32_encode((const void *)v);
+#else
+    return (u32)v;
+#endif
+}
+#define AL_ADDR(p) xg2_p32_al_addr((uintptr_t)(p))
 
 static inline Acmd* aCmd(Acmd* c, u32 w0, u32 w1) { c->w0 = w0; c->w1 = w1; return c + 1; }
 #define aADPCMdec(c, f, s) aCmd(c, (A_ADPCM << 24) | (((f) & 0xFF) << 16), AL_ADDR(s))

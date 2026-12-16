@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "menu.h"
+#include "p32.h"
 #include "pcmusic.h"
 #include "pcsfx.h"
 #include "version.h"
@@ -1522,19 +1523,20 @@ class Xg2Menu : public Ship::GuiWindow {
         std::memcpy(&prof, D_800E4448 + player * 120, 4);
         if (!prof) std::memcpy(&prof, D_80182EA8 + 0x16F8 + player * 4, 4);
         if (prof < 0x10000) return false;
+        const uintptr_t profAddr = (uintptr_t)xg2_p32_decode(prof);
         const uintptr_t first = (uintptr_t)(D_80182EA8 + 0xB88);
-        if ((uintptr_t)prof < first || (uintptr_t)prof >= first + 8 * 0x5C || ((uintptr_t)prof - first) % 0x5C) {
+        if (profAddr < first || profAddr >= first + 8 * 0x5C || (profAddr - first) % 0x5C) {
             return false;
         }
         if (name) {
             name->clear();
-            const char* s = (const char*)(uintptr_t)prof + 0x15;
+            const char* s = (const char*)profAddr + 0x15;
             for (int i = 0; i < 11 && s[i] >= 0x20 && s[i] < 0x7F; i++) *name += s[i];
         }
         uint16_t seen = 0;
         for (int i = 0; i < 11; i++) {
             int32_t v;
-            std::memcpy(&v, (const unsigned char*)(uintptr_t)prof + 0x28 + i * 4, 4);
+            std::memcpy(&v, (const unsigned char*)profAddr + 0x28 + i * 4, 4);
             // one N64 button each, all different
             if (v <= 0 || (v & (v - 1)) || (v & ~kLayoutButtons) || (seen & v)) return false;
             seen |= (uint16_t)v;
@@ -3047,7 +3049,7 @@ static uint32_t sCheatPoolUsed = 0;
 extern "C" void xg2_cheat_pool_reset(void) { sCheatPoolUsed = 0; }
 static void SdLoad(int id) {
     const int keepAt = D_80090D00, keepRoom = D_80090D04;
-    const uint32_t base = (uint32_t)(uintptr_t)sCheatPool;
+    const uint32_t base = xg2_p32_encode(sCheatPool);
     D_80090D00 = (int)(base + sCheatPoolUsed);
     D_80090D04 = (int)(sizeof sCheatPool - sCheatPoolUsed);
     func_800EAFE8(id);

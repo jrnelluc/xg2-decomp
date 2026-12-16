@@ -63,6 +63,13 @@ std::vector<std::string> FindRoms() {
 #ifndef _WIN32
     if (home) dirs.push_back(fs::path(home) / "Emulation" / "roms" / "n64");
 #endif
+#ifdef __APPLE__
+    if (home) {
+        dirs.push_back(fs::path(home) / "Library" / "Application Support" / XG2_NAME);
+        dirs.push_back(fs::path(home) / "Library" / "Application Support" / "OpenEmu" / "Game Library" / "roms" /
+                       "Nintendo 64");
+    }
+#endif
     std::vector<std::string> out;
     std::vector<fs::path> seen;
     for (auto& d : dirs) {

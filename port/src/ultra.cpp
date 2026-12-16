@@ -105,6 +105,9 @@ struct Thread {
     void* host = nullptr;    // the host thread, for preemption (Windows: its handle; Linux: posix.cpp's record)
     bool suspended = false;  // preempted in game code: resume it instead of waking it
     void* recvFrom = nullptr;  // diagnostics: the game code that last called osRecvMesg
+#ifdef __aarch64__
+    int poolSlot = -1;
+#endif
 };
 
 std::mutex gM;
@@ -296,7 +299,11 @@ void PrintStack(void*) {}  // (Windows only: on Linux, gdb -p)
 #endif
 
 bool InGameCode(uintptr_t eip) {
+#ifdef _WIN32
     return eip > xg2_game_code_lo() && eip < xg2_game_code_hi();
+#else
+    return eip >= xg2_game_code_lo() && eip < xg2_game_code_hi();
+#endif
 }
 // While the running thread is held outside game code, this thread must call nothing that takes a C runtime lock:
 // the held thread may own it (12-12, Deck freeze mid-load: on Windows getenv takes the environment lock, and the
@@ -333,8 +340,8 @@ void TryPreempt() {
         if (sPreemptStacks && sRefused % 600 == 0) PrintStack(h);  // where it is stuck (can deadlock if h holds a C runtime lock: opt-in)
         HostResume(h);
         if (sPreemptWatch && sRefused++ % 60 == 0) {
-            std::fprintf(stderr, "[xg2] preempt refused: thread %d at %08X (%s); game code %p-%p\n",
-                         cur->n64 ? cur->n64->id : -1, (unsigned)ip, xg2_symbol((void*)ip),
+            std::fprintf(stderr, "[xg2] preempt refused: thread %d at %p (%s); game code %p-%p\n",
+                         cur->n64 ? cur->n64->id : -1, (void*)ip, xg2_symbol((void*)ip),
                          (void*)xg2_game_code_lo(), (void*)xg2_game_code_hi());
         }
     }
@@ -423,7 +430,7 @@ void HostThreadMain(Thread* t) {
 #else
     if (TestOn()) {
         std::fprintf(stderr, "[xg2] test mode: game thread %d on host stack %08X-%08X\n", t->n64 ? t->n64->id : -1,
-                     (unsigned)tStackLo, (unsigned)tStackHi);
+                     xg2_p32_encode((const void*)tStackLo), xg2_p32_encode((const void*)tStackHi));
     }
     t->host = xg2_host_self();
 #endif
@@ -435,7 +442,12 @@ void HostThreadMain(Thread* t) {
     // a thread function that returns is finished
     std::unique_lock<std::mutex> lk(gM);
     t->st = Thread::Parked;
+#ifdef __aarch64__
+    t->host = nullptr;
+    if (t == gRunning) Dispatch();
+#else
     Dispatch();
+#endif
 }
 
 // The game keeps pointers into its stack in its globals (800AE674: D_8018F310 = a local array; arrays of them at
@@ -444,12 +456,18 @@ void HostThreadMain(Thread* t) {
 // thread runs on a stack of our own at a fixed address (0xA0000000 up, claimed at start-up by port/src/lowmem.cpp).
 // The game threads are handed host threads from a pool in the order the game starts them (StartHost).
 extern "C" void* xg2_low_reserve(int which);              // port/src/lowmem.cpp
+#ifdef __aarch64__
+extern "C" void* xg2_low_reserve_extra(size_t size);      // port/src/lowmem.cpp
+#endif
 const int kPool = 16;
 const uint32_t kFixedStackSize = 0x100000u, kFixedStackGap = 0x10000u;  // (lowmem.cpp reserves kPool of these)
-uint32_t FixedStackAt() {
-    return (uint32_t)(uintptr_t)xg2_low_reserve(2);
+uint8_t* FixedStackBase() {
+    return (uint8_t*)xg2_low_reserve(2);
 }
 Thread* gPoolJob[kPool] = {};
+#ifdef __aarch64__
+bool gPoolIdle[kPool] = {};
+#endif
 int gPoolNext = 0;
 std::mutex gPoolM;
 std::condition_variable gPoolCv;
@@ -468,7 +486,7 @@ void __stdcall FixedStackEntry(Thread* t) {
 
 void RunOnFixedStack(int k, Thread* t) {
     // (the gap below each stack stays reserved with no access: an overflow crashes instead of running into the next)
-    uint8_t* base = (uint8_t*)(uintptr_t)(FixedStackAt() + k * (kFixedStackSize + kFixedStackGap));
+    uint8_t* base = FixedStackBase() + (size_t)k * (kFixedStackSize + kFixedStackGap);
     if (!VirtualAlloc(base + kFixedStackGap, kFixedStackSize, MEM_COMMIT, PAGE_READWRITE)) {
         std::fprintf(stderr, "[xg2] out of memory for game thread %d's stack (error %lu)\n", k, GetLastError());
         std::abort();
@@ -483,16 +501,34 @@ void RunOnFixedStack(int k, Thread* t) {
 }
 #else
 extern "C" void xg2_call_on_stack(void* arg, void (*fn)(Thread*), void* sp);
+#ifdef __aarch64__
+// On AArch64 a default pthread stack can lie outside the 4 GB g_xg2_ptr_base arena, where 4-byte stack pointers
+// cannot encode it. Both self-destroying worker entrypoints (func_800BA414, func_800BE068) end with osDestroyThread(0),
+// so returning there lets finished pool slots take the next job on the same fixed stack once all kPool slots were used.
+void FixedStackEntry(Thread* t) {  // (a crash on this stack: posix.cpp's signal handler, on its own stack)
+    const int k = t->poolSlot;
+    for (;;) {
+        HostThreadMain(t);
+        if (k < 0) for (;;) pause();
+        std::unique_lock<std::mutex> lk(gPoolM);
+        gPoolJob[k] = nullptr;
+        gPoolIdle[k] = true;
+        gPoolCv.wait(lk, [k] { return gPoolJob[k] != nullptr; });
+        gPoolIdle[k] = false;
+        t = gPoolJob[k];
+    }
+}
+#else
 void FixedStackEntry(Thread* t) {  // (a crash on this stack: posix.cpp's signal handler, on its own stack)
     HostThreadMain(t);
     for (;;) pause();
 }
+#endif
 
-void RunOnFixedStack(int k, Thread* t) {
+void RunOnStackAt(uint8_t* base, int id, Thread* t) {
     // (the gap below each stack stays reserved with no access: an overflow crashes instead of running into the next)
-    uint8_t* base = (uint8_t*)(uintptr_t)(FixedStackAt() + k * (kFixedStackSize + kFixedStackGap));
     if (mprotect(base + kFixedStackGap, kFixedStackSize, PROT_READ | PROT_WRITE) != 0) {
-        std::fprintf(stderr, "[xg2] out of memory for game thread %d's stack (error %d)\n", k, errno);
+        std::fprintf(stderr, "[xg2] out of memory for game thread %d's stack (error %d)\n", id, errno);
         std::abort();
     }
     uint8_t* top = base + kFixedStackGap + kFixedStackSize;
@@ -500,6 +536,10 @@ void RunOnFixedStack(int k, Thread* t) {
     tStackHi = (uintptr_t)top;
     xg2_crash_stack_for_thread();
     xg2_call_on_stack(t, FixedStackEntry, top - 64);  // port/src/stack64.S; does not return
+}
+
+void RunOnFixedStack(int k, Thread* t) {
+    RunOnStackAt(FixedStackBase() + (size_t)k * (kFixedStackSize + kFixedStackGap), k, t);
 }
 #endif
 
@@ -516,11 +556,32 @@ void StartHost(Thread* th) {
     {
         std::lock_guard<std::mutex> lk(gPoolM);
         if (gPoolNext < kPool) {
-            gPoolJob[gPoolNext++] = th;
+            const int k = gPoolNext++;
+#ifdef __aarch64__
+            th->poolSlot = k;
+#endif
+            gPoolJob[k] = th;
             gPoolCv.notify_all();
             return;
         }
+#ifdef __aarch64__
+        for (int k = 0; k < kPool; k++) {
+            if (gPoolIdle[k]) {
+                gPoolIdle[k] = false;
+                th->poolSlot = k;
+                gPoolJob[k] = th;
+                gPoolCv.notify_all();
+                return;
+            }
+        }
+#endif
     }
+#ifdef __aarch64__
+    if (void* extra = xg2_low_reserve_extra(kFixedStackSize + kFixedStackGap)) {
+        std::thread([extra, th] { RunOnStackAt((uint8_t*)extra, kPool, th); }).detach();
+        return;
+    }
+#endif
     std::fprintf(stderr, "[xg2] more than %d game threads: this one runs on a system stack, which may lie above 4 GB\n",
                  kPool);
     std::thread(HostThreadMain, th).detach();
@@ -632,14 +693,7 @@ extern "C" long long xg2_retrace_time_ns(unsigned n) {  // high frame rate (port
 // controllers, loading a file) is not game code, and a long computation changes memory: neither is a loop. Should a
 // thread run for 2 s without either, the retrace is forced anyway and the log says so (such a run may not repeat).
 // Recording (and XG2_TEST_PACED) also waits for each retrace's real time.
-uint32_t SampleEip(Thread* t) {  // where a running thread is (0 if unknown)
-    if (!t || !t->host) return 0;
-    if (!HostSuspend(t->host)) return 0;
-    const uintptr_t ip = HostIp(t->host);
-    HostResume(t->host);
-    return (uint32_t)ip;
-}
-std::string WhereIs(uint32_t eip) {  // game function + offset, else the host symbol (call with the thread running)
+std::string WhereIs(uintptr_t eip) {  // game function + offset, else the host symbol (call with the thread running)
     u32 best = 0;
     uintptr_t bestPc = 0;
     for (unsigned i = 0; i < xg2_data_func_count; i++) {
@@ -653,10 +707,23 @@ std::string WhereIs(uint32_t eip) {  // game function + offset, else the host sy
     if (InGameCode(eip) && best)
         std::snprintf(where, sizeof where, "func_%08X+0x%X", best, (unsigned)(eip - bestPc));
     else
-        std::snprintf(where, sizeof where, "%s (%08X)", xg2_symbol((void*)(uintptr_t)eip), eip);
+        std::snprintf(where, sizeof where, "%s (%p)", xg2_symbol((void*)eip), (void*)eip);
     return where;
 }
 extern "C" uint64_t xg2_test_ram_hash(void);
+
+bool SampleGameSpin(Thread* t, uintptr_t* outEip, uint64_t* outHash) {
+    *outEip = 0;
+    *outHash = 0;
+    if (!t || !t->host || t->suspended) return false;
+    if (!HostSuspend(t->host)) return false;
+    const uintptr_t ip = HostIp(t->host);
+    *outEip = ip;
+    const bool inGame = InGameCode(ip);
+    if (inGame) *outHash = xg2_test_ram_hash();
+    HostResume(t->host);
+    return inGame;
+}
 
 void TestTimer() {
     timeBeginPeriod(1);
@@ -668,7 +735,7 @@ void TestTimer() {
     for (;;) {
         next += kViPeriodNs;
         bool forced = false, hard = false;
-        uint32_t eip = 0;
+        uintptr_t eip = 0;
         u32 n;
         {
             std::unique_lock<std::mutex> lk(gM);
@@ -684,9 +751,8 @@ void TestTimer() {
                         sameSince = 0;
                     }
                     if (!gTestGfxWait && now - since > spinNs) {
-                        eip = SampleEip(gRunning);
-                        if (InGameCode(eip)) {
-                            const uint64_t h = xg2_test_ram_hash();
+                        uint64_t h = 0;
+                        if (SampleGameSpin(gRunning, &eip, &h)) {
                             if (!sameSince || h != sameHash) {
                                 sameHash = h;
                                 sameSince = now;
@@ -778,7 +844,7 @@ void FreezeReport(const char* what, bool mainStuck) {
         const uintptr_t ip = HostIp(r->host);
         HostResume(r->host);  // (let go before naming the place: that may take locks the thread holds)
         RawLog("[xg2] running: game thread %d at %p\n", r->n64 ? r->n64->id : -1, (void*)ip);
-        RawLog("[xg2]   which is %s\n", WhereIs((uint32_t)ip).c_str());
+        RawLog("[xg2]   which is %s\n", WhereIs(ip).c_str());
 #ifdef _WIN32
         if (!r->suspended && HostSuspend(r->host)) {  // its call stack (last: the stack walk itself takes locks)
             PrintStack(r->host);
@@ -1024,8 +1090,8 @@ void xg2_test_prestart(void) {
 
 // test mode: the addresses of those stacks (the fingerprint leaves out pointers into them: testmode.cpp)
 void xg2_test_stack_range(unsigned* lo, unsigned* hi) {
-    *lo = FixedStackAt();
-    *hi = FixedStackAt() + kPool * (kFixedStackSize + kFixedStackGap);
+    *lo = xg2_p32_encode(FixedStackBase());
+    *hi = *lo + kPool * (kFixedStackSize + kFixedStackGap);
 }
 
 // ================================================================ threads and messages
@@ -1073,7 +1139,11 @@ void func_8007C848(OSThreadHead* P32 t) {  // osDestroyThread
         for (auto& [q, d] : *waits) d.erase(std::remove(d.begin(), d.end(), th), d.end());
     if (th == tSelf) {
         Dispatch();
+#ifdef __aarch64__
+        return;
+#else
         for (;;) th->cv.wait(lk);
+#endif
     }
     if (th == gRunning) Dispatch();
 }
@@ -1152,7 +1222,7 @@ void func_8007BB48(void* P32 p, s32 n) {}  // osInvalICache
 void func_8007BC28(void* P32 p, s32 n) {}  // osWritebackDCache
 void func_8007BCA8(void) {}            // osWritebackDCacheAll
 u32 func_8007D688(void* P32 p) {           // osVirtualToPhysical: addresses stay host addresses
-    return (u32)(uintptr_t)p;
+    return xg2_p32_encode(p);
 }
 
 // ================================================================ video
@@ -1194,7 +1264,7 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
     if (task && task[0] == 2) {  // M_AUDTASK: run its command list now (data_ptr, data_size in bytes)
         gAudioTasks++;
         extern void xg2_audio_run_task(const void* list, s32 count);
-        if (task[12]) xg2_audio_run_task((const void*)(uintptr_t)task[12], (s32)(task[13] / 8));
+        if (task[12]) xg2_audio_run_task(xg2_p32_decode(task[12]), (s32)(task[13] / 8));
     }
     if (task && task[0] == 1 && task[12] != 0) {  // M_GFXTASK
         gGfxTasks++;
@@ -1209,7 +1279,7 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
                     u32 op = c[0] >> 24;
                     if (op == 0xDF) return;
                     if (op != 0xDE) continue;
-                    u32 t = xg2_pc_to_n64((void*)(uintptr_t)c[1]);
+                    u32 t = xg2_pc_to_n64(xg2_p32_decode(c[1]));
                     // by now the game has set up the next frame (S, E): its sub-list area is the other buffer's
                     if (t >= S && t < S + 0x1F540 - 0x10DE0) {
                         std::fprintf(stderr, "[xg2] stale call: frame %u, DE at %08X -> %08X (next frame's sub-lists from %08X):\n",
@@ -1222,7 +1292,7 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
                     if ((c[0] >> 16) & 1) return;  // branch
                 }
             };
-            walk((const u32*)(uintptr_t)task[12], 0);
+            walk((const u32*)xg2_p32_decode(task[12]), 0);
         }
         // developer aid: XG2_DL_LOG=1 writes one line per frame to dl_log.txt: every display-list call target
         // (as the game wrote it, segment or N64 address), to find models that drop out or pop in for a frame
@@ -1234,14 +1304,14 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
                     u32 op = c[0] >> 24;
                     if (op == 0xDF) return;
                     if (op != 0xDE) continue;
-                    u32 t = xg2_pc_to_n64((void*)(uintptr_t)c[1]);
+                    u32 t = xg2_pc_to_n64(xg2_p32_decode(c[1]));
                     std::fprintf(sDlLog, " %08X", t ? t : c[1]);
                     if (depth < 8 && t >= 0x80000000 && t < 0x80800000 && xg2_n64_to_pc(t))
                         walk((const u32*)xg2_n64_to_pc(t), depth + 1);
                     if ((c[0] >> 16) & 1) return;  // branch
                 }
             };
-            walk((const u32*)(uintptr_t)task[12], 0);
+            walk((const u32*)xg2_p32_decode(task[12]), 0);
             std::fprintf(sDlLog, "\n");
             std::fflush(sDlLog);
         }
@@ -1252,7 +1322,7 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
                 xg2_interp_submit();
                 gGfxStamp = gRetraces.load();
                 gGfxYielded = gGfxPendingDone = false;
-                gGfxDl = (void*)(uintptr_t)task[12];
+                gGfxDl = xg2_p32_decode(task[12]);
                 gGfxDone = false;
                 gTestGfxWait = true;
                 gGfxCv.notify_all();
@@ -1286,7 +1356,7 @@ void func_80086BD4(u32* P32 task) {    // osSpTaskStartGo: OSTask {type, ..., da
         xg2_interp_submit();  // the matrix tags written so far belong to this frame (port/src/interp.cpp)
         gGfxStamp = gRetraces.load();  // ... and its game time: the retraces so far
         gGfxYielded = gGfxPendingDone = false;
-        gGfxDl = (void*)(uintptr_t)task[12];
+        gGfxDl = xg2_p32_decode(task[12]);
         gGfxDone = false;
         gGfxCv.notify_all();
         return;
@@ -2181,9 +2251,11 @@ bool Xg2PakSaveVolumes(int sfx, int music, int speech) {
     PakLoad();
     for (PakFile& f : gPak) {
         if (!f.used || f.company != D_80093EC0 || f.game != (u32)D_80093EC4) continue;
-        const u32 size = (u32)f.data.size(), len = (u32)func_800DD418(0);
+        // XG01 occupies 36 whole pak pages including the checksum. Don't call the game's save writer
+        // to measure it here: it passes pointers to locals through P32, outside the arena on the UI stack.
+        const u32 size = (u32)f.data.size();
         u8* d = f.data.data();
-        if (len < 2126 || len + 4 > size || std::memcmp(d, "XG01", 4) != 0) continue;
+        if (size < 36 * kPakPage || std::memcmp(d, "XG01", 4) != 0) continue;
         u32 c = SaveSum(d, size - 4);
         if (d[size - 4] != (u8)(c >> 24) || d[size - 3] != (u8)(c >> 16) || d[size - 2] != (u8)(c >> 8) ||
             d[size - 1] != (u8)c)

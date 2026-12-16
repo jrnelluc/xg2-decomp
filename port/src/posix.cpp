@@ -1,6 +1,6 @@
-// port/src/posix.cpp (Linux build only): what the Windows build gets from Windows itself.
+// port/src/posix.cpp (Linux and macOS builds): what the Windows build gets from Windows itself.
 //   - pausing a game thread where it is and reading where it stopped (ultra.cpp's preemption and test timer;
-//     Windows: SuspendThread / GetThreadContext), with signals
+//     Windows: SuspendThread / GetThreadContext; macOS: Mach thread_suspend / thread_get_state; Linux: signals)
 //   - the crash report (signal handlers, in place of crash.cpp's exception filter), the log file, the system report
 //   - the command line's --rom and the launcher's data folder (launcher.cpp), starting a fresh copy of the game
 #include "posix.h"
@@ -10,15 +10,24 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
-#include <semaphore.h>
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/sysinfo.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
-#include <ucontext.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <sys/sysctl.h>
+#include <sys/ucontext.h>
+#else
+#include <semaphore.h>
+#include <sys/sysinfo.h>
+#include <ucontext.h>
+#endif
 
 #include <atomic>
 #include <cerrno>
@@ -37,6 +46,63 @@
 extern "C" const char* xg2_low_note(void);  // port/src/lowmem.cpp
 
 // ---------------------------------------------------------------- pausing a thread
+#ifdef __APPLE__
+// macOS has no unnamed POSIX semaphores (sem_init fails with ENOSYS), and Mach gives kernel thread suspension and
+// register reads directly (as SuspendThread / GetThreadContext do on Windows), without running a signal handler on
+// the game thread.
+namespace {
+struct Host {
+    pthread_t th = nullptr;
+    mach_port_t mach_th = MACH_PORT_NULL;
+    std::atomic<uintptr_t> ip{ 0 };
+};
+thread_local Host* tHost = nullptr;
+}  // namespace
+
+void* xg2_host_self(void) {
+    if (!tHost) {
+        tHost = new Host;
+        tHost->th = pthread_self();
+        tHost->mach_th = pthread_mach_thread_np(tHost->th);
+    }
+    return tHost;
+}
+
+bool xg2_host_suspend(void* host) {
+    Host* h = (Host*)host;
+    if (!h || h == tHost || h->mach_th == MACH_PORT_NULL) return false;
+    if (thread_suspend(h->mach_th) != KERN_SUCCESS) return false;
+    arm_thread_state64_t state = {};
+    mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+    if (thread_get_state(h->mach_th, ARM_THREAD_STATE64, (thread_state_t)&state, &count) == KERN_SUCCESS) {
+        h->ip.store((uintptr_t)__darwin_arm_thread_state64_get_pc(state), std::memory_order_relaxed);
+    } else {
+        h->ip.store(0, std::memory_order_relaxed);
+    }
+    return true;
+}
+
+uintptr_t xg2_host_ip(void* host) {
+    return host ? ((Host*)host)->ip.load(std::memory_order_relaxed) : 0;
+}
+
+void xg2_host_resume(void* host) {
+    Host* h = (Host*)host;
+    if (!h || h->mach_th == MACH_PORT_NULL) return;
+    if (thread_resume(h->mach_th) != KERN_SUCCESS) std::abort();
+}
+
+bool xg2_readable(const void* p, size_t n) {
+    if (!p) return false;
+    if (n == 0) n = 1;
+    char buf[64];
+    if (n > sizeof buf) n = sizeof buf;
+    mach_vm_size_t out = 0;
+    return mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)p, (mach_vm_size_t)n, (mach_vm_address_t)buf,
+                                  &out) == KERN_SUCCESS &&
+           out == (mach_vm_size_t)n;
+}
+#else
 // A request (SIGUSR1) makes the thread note where it was and wait inside the signal handler until told to go on
 // (SIGUSR2). SIGUSR2 is blocked while the handler runs and let through only by sigsuspend, so a "go on" sent before
 // the thread reaches sigsuspend stays pending instead of being lost. A thread paused in game code holds no locks
@@ -124,6 +190,7 @@ bool xg2_readable(const void* p, size_t n) {
     struct iovec local = { buf, n }, remote = { const_cast<void*>(p), n };
     return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)n;
 }
+#endif
 
 // ---------------------------------------------------------------- crash report
 // game globals worth seeing in a crash report (as crash.cpp's): the memory allocator, the text, the task list
@@ -156,7 +223,11 @@ void PrintFrames(void* const* frames, int n) {
 void OnCrash(int sig, siginfo_t* si, void* uc) {
     static std::atomic<int> once{ 0 };
     if (once++) _exit(3);  // a crash inside the report, or on a second thread
+#ifdef __APPLE__
+    const uintptr_t ip = uc ? (uintptr_t)__darwin_arm_thread_state64_get_pc(((ucontext_t*)uc)->uc_mcontext->__ss) : 0;
+#else
     const uintptr_t ip = (uintptr_t)((ucontext_t*)uc)->uc_mcontext.gregs[REG_RIP];
+#endif
     std::fprintf(stderr, "[xg2] heap: next %08X  pool %08X size %08X  pool2 %08X size %08X  last header %08X\n",
                  D_80090CF8, D_80090D00, D_80090D04, D_80090D08, D_80090D0C, D_80192880);
     std::fprintf(stderr, "[xg2] text handle %u language %08X\n", D_80092B78, D_80092B74);
@@ -264,6 +335,22 @@ extern "C" void xg2_open_log(const char* logDir) {
 // libultraship's log)
 extern "C" void xg2_log_system_info(void) {
     std::fprintf(stderr, "[xg2] " XG2_NAME " %s (built %s)\n", XG2_VERSION, __DATE__);
+#ifdef __APPLE__
+    struct utsname u = {};
+    uname(&u);
+    char ver[64] = "?";
+    size_t len = sizeof ver - 1;
+    sysctlbyname("kern.osproductversion", ver, &len, nullptr, 0);
+    std::fprintf(stderr, "[xg2] macOS %s, Darwin %s (%s)\n", ver, u.release, u.machine);
+    char cpu[128] = "Apple Silicon";
+    len = sizeof cpu - 1;
+    sysctlbyname("machdep.cpu.brand_string", cpu, &len, nullptr, 0);
+    uint64_t mem = 0;
+    len = sizeof mem;
+    sysctlbyname("hw.memsize", &mem, &len, nullptr, 0);
+    std::fprintf(stderr, "[xg2] CPU %s, %ld threads; %llu MB RAM\n", cpu, sysconf(_SC_NPROCESSORS_ONLN),
+                 (unsigned long long)(mem >> 20));
+#else
     std::string os = "Linux";
     std::ifstream rel("/etc/os-release");
     for (std::string line; std::getline(rel, line);) {
@@ -289,6 +376,7 @@ extern "C" void xg2_log_system_info(void) {
     std::fprintf(stderr, "[xg2] CPU %s, %ld threads; %llu MB RAM\n", cpu.c_str(), sysconf(_SC_NPROCESSORS_ONLN),
                  ((unsigned long long)si.totalram * si.mem_unit) >> 20);
     if (std::getenv("SteamDeck")) std::fprintf(stderr, "[xg2] Steam Deck (game mode)\n");
+#endif
     std::fputs(xg2_low_note(), stderr);  // the address ranges start-up couldn't have where planned (lowmem.cpp)
 }
 
@@ -296,6 +384,15 @@ extern "C" void xg2_log_system_info(void) {
 namespace {
 std::vector<std::string> Args() {  // this process's command line
     std::vector<std::string> out;
+#ifdef __APPLE__
+    const int* argc = _NSGetArgc();
+    char*** argv = _NSGetArgv();
+    if (argc && argv && *argv) {
+        for (int i = 0; i < *argc; i++) {
+            if ((*argv)[i]) out.emplace_back((*argv)[i]);
+        }
+    }
+#else
     std::ifstream f("/proc/self/cmdline", std::ios::binary);
     const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     for (size_t at = 0; at < all.size();) {
@@ -304,6 +401,7 @@ std::vector<std::string> Args() {  // this process's command line
         if (end == std::string::npos) break;
         at = end + 1;
     }
+#endif
     return out;
 }
 }  // namespace
@@ -329,13 +427,23 @@ std::string Xg2LauncherDataDir() {
 extern "C" int xg2_start_new_instance(void) {
     const auto a = Args();
     if (a.empty()) return 0;
+#ifdef __APPLE__
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buf(size + 1, '\0');
+    if (size == 0 || _NSGetExecutablePath(buf.data(), &size) != 0) return 0;
+    char resolved[4096] = {};
+    const char* exe = realpath(buf.data(), resolved) ? resolved : buf.data();
+#else
+    const char* exe = "/proc/self/exe";
+#endif
     std::vector<char*> argv;  // (made before fork: the child may only exec)
     for (const auto& s : a) argv.push_back(const_cast<char*>(s.c_str()));
     argv.push_back(nullptr);
     const pid_t pid = fork();
     if (pid < 0) return 0;
     if (pid == 0) {
-        execv("/proc/self/exe", argv.data());
+        execv(exe, argv.data());
         _exit(127);
     }
     return 1;
@@ -343,5 +451,9 @@ extern "C" int xg2_start_new_instance(void) {
 
 // developer aid, Windows only (port/src/profiler.cpp): on Linux, perf does the same
 void Xg2ProfilerStart() {
+#ifdef __APPLE__
+    if (std::getenv("XG2_PROFILE")) std::fprintf(stderr, "[xg2] XG2_PROFILE is Windows only (on macOS: sample / Instruments)\n");
+#else
     if (std::getenv("XG2_PROFILE")) std::fprintf(stderr, "[xg2] XG2_PROFILE is Windows only (on Linux: perf record)\n");
+#endif
 }
